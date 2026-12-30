@@ -32,7 +32,9 @@ from permissions import (check_command, check_ip_allowed, check_path,
                          normalize_path, TOOL_KEYS)
 
 # 每账户在途作业计数（壳侧轻量账本；agent 侧 max_concurrent_jobs 为第二道闸）
-_ACCOUNT_JOBS = {}  # {username: set(job_id)}
+_ACCOUNT_JOBS = {}   # {username: set(job_id)} 并发账本（对账见 proc_status 终态）
+_JOB_OWNERS = {}     # {job_id: (username, host)} 归属表（P1 链8：proc_status
+                     # 读/取消他人作业拦截；终态释放时同步清理）
 
 
 def tool_definitions():
@@ -286,6 +288,17 @@ async def _tool_proc(name, args, perms, username, client_ip, agent_client):
         job_id = args.get("job_id")
         if not host or not job_id:
             raise ToolError("EXEC_ERROR", "参数不合法：host 与 job_id 必填", "error")
+        # D-v4-3-SEC 批次二（P1 链8）作业归属校验：非本账户创建的 job_id 一律
+        # 拒读/拒取消——防枚举/读取他人作业日志（横向信息泄露）。
+        # 归属表 _JOB_OWNERS 与并发账本 _ACCOUNT_JOBS 分离：账本在终态/cancel
+        # 即释放（配额对账），归属表保留到终态对账或 cancel 完成——终态后的
+        # status 查询仍放行（本账户作业查终态是合法路径）。
+        owner = _JOB_OWNERS.get(job_id)
+        if owner is None or owner[0] != username:
+            raise ToolError("PERMISSION_DENIED",
+                            "作业不存在或不属于当前账户（壳重启后历史作业 id 失效，"
+                            "请用 proc_start 重新发起）",
+                            "denied", rule="作业归属校验")
         agent, err = scheduler.route_check(host, None, perms)
         if err:
             raise ToolError("EXEC_ERROR", err, "error", rule=err)
@@ -307,8 +320,20 @@ async def _tool_proc(name, args, perms, username, client_ip, agent_client):
             okc, data, err2, _ = await agent_client.job_cancel(agent, job_id)
             if okc:
                 _ACCOUNT_JOBS.get(username, set()).discard(job_id)
+                # 归属表保留（cancel 后 status 轮询终态仍需归属放行；
+                # 终态对账时统一清理）
         else:
             raise ToolError("EXEC_ERROR", f"非法 action: {action}", "error")
+        # D-v4-3-SEC 批次二（P1-3）配额终态对账：status/result 查到终态时同步
+        # 释放账本——此前只有 cancel 释放，作业自然跑完后账本只增不减，
+        # 账户 3 次 proc_start 自然终态后第 4 次永远「并发作业数达上限」。
+        # 仅 status/result 生效：cancel 的响应体也含 state=cancelled，若同样
+        # 命中会误 pop 归属表（cancel 后 status 轮询需归属放行）。
+        if action in ("status", "result") and okc and isinstance(data, dict) \
+                and data.get("state") in ("done", "killed_timeout",
+                                          "cancelled", "lost"):
+            _ACCOUNT_JOBS.get(username, set()).discard(job_id)
+            _JOB_OWNERS.pop(job_id, None)  # 归属表同步清理（终态后不再可查）
         if not okc:
             if err2 and err2.startswith("agent-recheck"):
                 raise ToolError("PERMISSION_DENIED", err2, "denied", rule=err2)
@@ -385,6 +410,7 @@ async def _tool_proc(name, args, perms, username, client_ip, agent_client):
             raise ToolError("EXEC_ERROR", "agent 侧并发作业已达上限", "error")
         raise ToolError("EXEC_ERROR", err2 or "agent 调用失败", "error")
     jobs.add(job_id)
+    _JOB_OWNERS[job_id] = (username, host)  # 归属绑定（P1 链8）
     return {"job_id": job_id, "accepted": True}
 
 
@@ -687,8 +713,9 @@ async def _tool_tcp_tunnel(args, perms, username, client_ip, agent_client):
         # 壳侧双动态端口：hub_port（AI 入站，tunnel_url）+ data_port（agent 出站数据连接）
         hub_port, data_port = tunnels.open_relay(tunnel_id)
         tunnels.set_ports(tunnel_id, hub_port, data_port)
-        okc, data, err2, _ = await agent_client.tunnel_open(agent, tunnel_id,
-                                                            port, ttl_s, data_port)
+        okc, data, err2, _ = await agent_client.tunnel_open(
+            agent, tunnel_id, port, ttl_s, data_port,
+            hub_data_host=tunnels.advertise_host())
         if not okc:
             raise ToolError("EXEC_ERROR",
                             err2 or "agent /tunnel/open 失败", "error")

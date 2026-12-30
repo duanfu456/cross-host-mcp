@@ -467,12 +467,19 @@ class AgentClient:
             "max_redirects": 5}, ctrl=True)
 
     async def tunnel_open(self, agent_row, tunnel_id, port, ttl_seconds,
-                          hub_data_port=None):
+                          hub_data_port=None, hub_data_host=None):
         """POST /tunnel/open：agent 对壳 data_port 出站建数据连接池 +
-        本机 connect 127.0.0.1:<port>（目标硬锚定回环）。"""
+        本机 connect 127.0.0.1:<port>（目标硬锚定回环）。
+
+        D-v4-3-SEC 批次二（P1-2）：跨主机隧道数据面——agent 的补池连接目标是
+        壳的 data_port，壳与 agent 不同机时 127.0.0.1 必然失败。hub_data_host
+        由调用方传 tunnels.advertise_host()（mcp_host 具体 IP 直接用；0.0.0.0
+        探测内网 IP），随派活体下发；agent 侧 CFG_HUB_DATA_HOST 落值。
+        """
         return await self._call(agent_row, "POST", "/tunnel/open", json_body={
             "tunnel_id": tunnel_id, "port": port, "ttl_seconds": ttl_seconds,
-            "hub_data_port": hub_data_port}, ctrl=True)
+            "hub_data_port": hub_data_port, "hub_data_host": hub_data_host},
+            ctrl=True)
 
     async def tunnel_close(self, agent_row, tunnel_id):
         """POST /tunnel/close：agent 关本地连接并清理活动隧道表项。"""

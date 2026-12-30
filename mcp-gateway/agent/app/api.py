@@ -33,7 +33,7 @@ from .runner import (JOBS, JOBS_LOCK, JOB_WATCHERS, TUNNELS, TUNNELS_LOCK,
                      job_watchdog, kill_job, _job_log_path, _sanitize_job_id,
                      tunnel_close, tunnel_ttl_guard, _tunnel_pool_keeper,
                      jobs_register, jobs_mark_cancelled, tunnels_register,
-                     tool_timeout_s)
+                     set_hub_data_host, tool_timeout_s)
 from .store import (adb_ex, adb_q, _MGR_TOOL_FAMILIES, manager_permissions,
                     default_permissions_denied, summarize_mgr_perms)
 
@@ -442,17 +442,55 @@ class AgentHandler(BaseHTTPRequestHandler):
         argv = build_argv(tool, command)
         t0 = time.time()
         timed_out = False
+        # D-v4-3-SEC 批次二（P1-5）：/exec 输出上限——此前 subprocess.run
+        # capture_output 全量进内存后才截断，`print('A'*10**10)` 类命令可把
+        # agent 进程 OOM。改 Popen + 增量读 + 32MB 硬上限（读到位即 kill）。
+        EXEC_OUTPUT_CAP = 32 * 1024 * 1024
+        proc = None
         try:
-            proc = subprocess.run(argv, capture_output=True, timeout=timeout_s,
-                                  env=child_env())
-            stdout = decode_output(proc.stdout)
-            stderr = decode_output(proc.stderr)
+            proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, env=child_env())
+            out_parts, err_parts = [], []
+            out_size = err_size = 0
+
+            def _drain(pipe, sink, size_ref):
+                nonlocal out_size, err_size
+                cap = EXEC_OUTPUT_CAP
+                while True:
+                    chunk = pipe.read(65536)
+                    if not chunk:
+                        break
+                    cur = out_size if size_ref == "o" else err_size
+                    if cur < cap:
+                        keep = min(len(chunk), cap - cur)
+                        sink.append(chunk[:keep])
+                        if size_ref == "o":
+                            out_size += keep
+                        else:
+                            err_size += keep
+                    if cur + len(chunk) > cap:
+                        proc.kill()   # 超限即杀（输出方失控）
+                        break
+
+            tout = threading.Thread(target=_drain, args=(proc.stdout, out_parts, "o"),
+                                    daemon=True)
+            terr = threading.Thread(target=_drain, args=(proc.stderr, err_parts, "e"),
+                                    daemon=True)
+            tout.start(); terr.start()
+            try:
+                proc.wait(timeout=timeout_s)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                proc.kill()
+                proc.wait(timeout=10)
+            tout.join(timeout=5); terr.join(timeout=5)
+            stdout = decode_output(b"".join(out_parts))
+            stderr = decode_output(b"".join(err_parts))
+            if timed_out:
+                stderr += "\n[agent] 执行超时被 kill"
+            if out_size >= EXEC_OUTPUT_CAP or err_size >= EXEC_OUTPUT_CAP:
+                stderr += "\n[agent] 输出超过 32MB 上限被截断（进程已终止）"
             exit_code = proc.returncode
-        except subprocess.TimeoutExpired as e:
-            timed_out = True
-            stdout = decode_output(e.stdout)
-            stderr = decode_output(e.stderr) + "\n[agent] 执行超时被 kill"
-            exit_code = -1
         except OSError as e:
             stdout, stderr, exit_code = "", f"[agent] 启动失败: {e}", -1
         duration_ms = int((time.time() - t0) * 1000)
@@ -666,6 +704,11 @@ class AgentHandler(BaseHTTPRequestHandler):
         path = (payload or {}).get("path") or ""
         overwrite = bool((payload or {}).get("overwrite"))
         content_b64 = (payload or {}).get("content_base64") or ""
+        # D-v4-3-SEC 批次二（P1-5）：file_write 显式 10MB 上限（base64 解码前）——
+        # 此前仅 64MB 请求体上限兜底，10MB 明确拒绝更利于调用方早期失败。
+        if len(content_b64) > 14 * 1024 * 1024:  # 10MB 原文 ≈ 13.7MB base64
+            return self._send_json(400, {"error": "内容超过 10MB 上限"
+                                         "（file_write 面向配置/小文件，大文件走命令）"})
         # ① per-manager tool 族开关（fs_write）
         reason = check_mgr_tool(self._mgr_perms, "fs_write", self._mgr_default)
         if reason:
@@ -1074,6 +1117,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                          daemon=True).start()
         if isinstance(hub_data_port, int) and 1 <= hub_data_port <= 65535:
             # 初始池 + 补池守护（agent→壳出站；agent 不新增任何 LISTENING 端口）
+            # D-v4-3-SEC 批次二（P1-2）：hub_data_host 由壳随派活下发——
+            # 跨主机部署时 127.0.0.1 不可达壳，必须用壳通告地址。
+            # 优先级：派活体显式 host > 心跳协商缓存 > 127.0.0.1（同机兜底）。
+            hub_host = payload.get("hub_data_host")
+            if isinstance(hub_host, str) and hub_host.strip():
+                set_hub_data_host(hub_host.strip())
             threading.Thread(target=_tunnel_pool_keeper,
                              args=(tunnel_id, hub_data_port),
                              daemon=True).start()

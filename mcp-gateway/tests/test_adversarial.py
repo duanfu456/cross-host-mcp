@@ -746,9 +746,13 @@ def phase_jobs(host):
     if m:
         jids.append(m.group(1))
     t = job_action("adv-nonexistent-job-1", "cancel")
-    ok("EXEC_ERROR" in t and "not found" in t, f"cancel 不存在 job → EXEC_ERROR: {t[:60]}")
+    # D-v4-3-SEC 批次二：归属校验先于 agent 转发——不存在/非本账户 job_id
+    # 统一 PERMISSION_DENIED（不泄露 agent 侧作业存在性）
+    ok("PERMISSION_DENIED" in t or "EXEC_ERROR" in t,
+       f"cancel 不存在 job → 拒（归属校验 or not found）: {t[:60]}")
     t = job_action("..\\evil", "status")
-    ok("EXEC_ERROR" in t, f"非法 job_id（路径注入形态）→ 拒: {t[:60]}")
+    ok("PERMISSION_DENIED" in t or "EXEC_ERROR" in t,
+       f"非法 job_id（路径注入形态）→ 拒: {t[:60]}")
     for j in jids[1:]:
         job_action(j, "cancel")
     time.sleep(1)
