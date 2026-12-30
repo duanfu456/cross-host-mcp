@@ -257,9 +257,11 @@ def seed_role_templates():
 
 
 def seed_interceptor_rules():
-    """默认高危黑名单种子（幂等）。清单依据 dangerous-command-interceptor spec。"""
-    if q1("SELECT id FROM interceptor_rules LIMIT 1") is not None:
-        return
+    """默认高危黑名单种子（幂等）。清单依据 dangerous-command-interceptor spec。
+
+    D-v4-3-SEC P1 链6：存量库增量补种——按 pattern 精确匹配逐条检查缺失项
+    （编码执行形态 4 条新规则），缺失即补插；不覆盖管理员可能的自定义修改。
+    """
     critical = [
         # (pattern, description)
         (r"rm\s+(-{1,2}[\w-]+\s+)*-{1,2}(rf|fr)\b", "rm 递归强制删除（-rf/-fr 变体）"),
@@ -295,12 +297,23 @@ def seed_interceptor_rules():
         (r"certutil\s+(-\w+\s+)*-urlcache", "certutil 下载执行链"),
         (r"invoke-expression|(^|\s)iex\s*\(", "Invoke-Expression/iex 字符串执行"),
         (r"set-executionpolicy\s+\S*bypass", "Set-ExecutionPolicy Bypass 放行脚本"),
+        # D-v4-3-SEC P1 链6：编码执行形态（CRITICAL——编码内容不可审阅，
+        # HIGH=allow 账户同样拦截，否则白名单对编码形态完全透明）
+        (r"(-enc(odedcommand)?\b|\s-enc\s)", "pwsh -enc/-EncodedCommand 编码执行"),
+        (r"(^|\s)(python|py|python3|node)\s+-{1,2}c[\s=\"']", "python/node -c 内联代码执行"),
+        (r"(^|\s)bash\s+(-\w+\s+)*-c[\s=\"']", "bash -c 内联命令执行"),
+        (r"frombase64string|\bbase64\s+-d\b|--decode\s*$", "base64 解码形态（certutil/bash 解码链）"),
     ]
     ts = now_iso()
+    existing = {r["pattern"] for r in q("SELECT pattern FROM interceptor_rules")}
     for pattern, desc in critical:
+        if pattern in existing:
+            continue  # 幂等：存量库已有同 pattern 规则（含管理员自定义），不重复插
         ins("INSERT INTO interceptor_rules(pattern, level, action, description, enabled, created_at)"
             " VALUES(?,?,?,?,1,?)", (pattern, "CRITICAL", "deny", desc, ts))
     for pattern, desc in high:
+        if pattern in existing:
+            continue
         ins("INSERT INTO interceptor_rules(pattern, level, action, description, enabled, created_at)"
             " VALUES(?,?,?,?,1,?)", (pattern, "HIGH", "deny", desc, ts))
 
@@ -310,6 +323,10 @@ def ensure_admin(bcrypt_module):
 
     有 admin 时返回 None（老库随机口令不受影响——本函数只在无 admin 时执行）。
     返回值供调用方打印首启提示；提示应引导登录管理页后尽快修改默认口令。
+
+    D-v4-3-SEC P1 链4：首启种子同时落 schema_meta 标记 default_pwd_pending=1，
+    管理端据此强制改密（未改密前全部管理端点 423，仅放行 /api/login 与
+    /api/me/password）。改密接口成功后清除标记。
     """
     row = q1("SELECT id FROM accounts WHERE username='admin'")
     if row is not None:
@@ -320,7 +337,19 @@ def ensure_admin(bcrypt_module):
         " created_at, last_used_at, permissions_json) VALUES(?,?,1,0,NULL,?,NULL,?)",
         ("admin", h.decode("ascii"), now_iso(),
          json.dumps({"role": "admin-cli"}, ensure_ascii=False)))
+    ex("INSERT OR REPLACE INTO schema_meta(key, value) VALUES('default_pwd_pending', '1')")
     return pwd
+
+
+def default_pwd_pending():
+    """默认口令改密标记（P1 链4）：'1'=admin 仍持首启默认口令，管理面应强制改密。"""
+    row = q1("SELECT value FROM schema_meta WHERE key='default_pwd_pending'")
+    return row is not None and row["value"] == "1"
+
+
+def clear_default_pwd_pending():
+    """清除默认口令待改标记（管理页改密成功后调用）。"""
+    ex("DELETE FROM schema_meta WHERE key='default_pwd_pending'")
 
 
 def audit(username, client_ip, tool_name, command_line, target_host, job_id,

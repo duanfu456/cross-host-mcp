@@ -109,20 +109,34 @@ def main():
                 cred_mgr = nc
     assert cred_mgr, f"纳管方创建失败: {out[:200]}"
     # 壳侧 adopt（管理页 session 需先登录——本测试由 run_matrix 在壳起后调用）
+    # D-v4-3-SEC P1 链4 适配：残留库上轮已把口令改为 Admin@123-Ch4nged（本测试
+    # 自身改的），本轮重跑需两口径令都试；新库首启 pending 用原始口令即通。
     cookie = ""
+    admin_pwd_now = ADMIN_PWD
     st, resp = http("POST", f"{ADMIN}/api/login",
-                    {"username": ADMIN_USER, "password": ADMIN_PWD})
+                    {"username": ADMIN_USER, "password": admin_pwd_now})
+    if st == 401:
+        admin_pwd_now = ADMIN_PWD + "-Ch4nged"
+        st, resp = http("POST", f"{ADMIN}/api/login",
+                        {"username": ADMIN_USER, "password": admin_pwd_now})
     if st == 429:
         time.sleep(30)
         st, resp = http("POST", f"{ADMIN}/api/login",
-                        {"username": ADMIN_USER, "password": ADMIN_PWD})
+                        {"username": ADMIN_USER, "password": admin_pwd_now})
     assert st == 200, f"管理页登录失败: {st}"
     req = urllib.request.Request(f"{ADMIN}/api/login", method="POST",
                                  data=json.dumps({"username": ADMIN_USER,
-                                                  "password": ADMIN_PWD}).encode(),
+                                                  "password": admin_pwd_now}).encode(),
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=10) as r:
         cookie = (r.headers.get("Set-Cookie") or "").split(";")[0]
+    # D-v4-3-SEC P1 链4：登录后立即改密清 423 标记（幂等；新库首启带 pending）
+    try:
+        http("POST", f"{ADMIN}/api/me/password",
+             {"old_password": admin_pwd_now, "new_password": ADMIN_PWD + "-Ch4nged"},
+             headers={"Cookie": cookie})
+    except Exception:
+        pass
     # 壳库残留清理（上轮真机名行会让 adopt 400 hostname 冲突；经管理 API 无删除
     # 端点——直接 SQL；壳运行中 WAL 允许并发写）
     try:

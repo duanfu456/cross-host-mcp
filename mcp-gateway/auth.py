@@ -14,6 +14,7 @@ auth.py — HTTP Basic 鉴权 + bcrypt + IP 前置检查 + 失败锁定（cross-
 """
 
 import base64
+import json
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -153,7 +154,13 @@ ADMIN_LOCK_SECONDS = 60
 
 
 def admin_login_check(username, password, source_key):
-    """管理页 /api/login 校验。返回 (ok, account_row|None, err_msg|None, remaining_s|0)。"""
+    """管理页 /api/login 校验。返回 (ok, account_row|None, err_msg|None, remaining_s|0)。
+
+    D-v4-3-SEC P0-1 修复：仅 admin-cli 角色账户可登录管理页。此前只验「存在+口令
+    正确」→ 任意 MCP 账户（含 readonly）登录即获壳管理员全权（建账户/adopt/改配置
+    全放行），单请求击穿只读防线。MCP 账户与管理页身份从本函数起隔离：
+    readonly/ops/builder/deployer 模板账户登录管理页 → 401（审计 denied）。
+    """
     import time
     now = time.time()
     st = _ADMIN_LOGIN_FAILS.get(source_key, [0, 0.0])
@@ -167,6 +174,19 @@ def admin_login_check(username, password, source_key):
                                  row["password_hash"].encode("ascii"))
         except (ValueError, UnicodeEncodeError):
             okc = False
+        # P0-1 角色门：口令正确但非 admin-cli 角色 → 拒绝（与口令错误同报错，
+        # 不泄露「该账户存在且口令正确」信息；审计单独标 denied non-admin）
+        if okc:
+            try:
+                perms = json.loads(row["permissions_json"] or "{}")
+            except ValueError:
+                perms = {}
+            if perms.get("role") != "admin-cli":
+                db.audit(username, source_key, "admin_login",
+                         "非 admin-cli 角色尝试登录管理页", "hub", None,
+                         "denied", rule_hit="ADMIN_ROLE_DENIED")
+                _ADMIN_LOGIN_FAILS[source_key] = [st[0] + 1, st[1]]
+                return (False, None, "用户名或口令错误", 0)
     if okc:
         _ADMIN_LOGIN_FAILS.pop(source_key, None)
         db.ex("UPDATE accounts SET last_used_at=? WHERE id=?", (db.now_iso(), row["id"]))

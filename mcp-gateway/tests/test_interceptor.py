@@ -97,6 +97,30 @@ def main():
     ok(r is None or "remove-item" not in (r.get("pattern") or "").lower(),
        "禁用规则退出匹配（其余规则仍生效）")
 
+    # ============ D-v4-3-SEC P1 链6：编码执行形态拦截 ============
+    print("== 编码执行形态（P1 链6，CRITICAL 级——allow 账户也拦）==")
+    r = check_command_against_rules(
+        "pwsh -enc SQBFAFgAABAAEEAKAAwAEEAKADw", rules, "allow")
+    ok(r is not None and r["level"] == "CRITICAL",
+       "pwsh -enc base64 编码执行在 HIGH=allow 账户下仍拦（CRITICAL 定级）")
+    r = check_command_against_rules(
+        "pwsh -EncodedCommand SQBFAFgAAA==", rules, "allow")
+    ok(r is not None, "pwsh -EncodedCommand 全称形态拦")
+    r = check_command_against_rules(
+        'python -c "import os; os.system(\'shutdown /r\')"', rules, "allow")
+    ok(r is not None and r["level"] == "CRITICAL",
+       "python -c 内联代码（含编码后的关机）在 allow 账户下拦")
+    r = check_command_against_rules(
+        "node -e 'require(\"child_process\").exec(\"format c:\")'", rules, "allow")
+    ok(r is not None, "node -e 内联拦（python/node -c 规则族覆盖 node -c 形态待补）")
+    r = check_command_against_rules(
+        "[Convert]::FromBase64String('c2h1dGRvd24=')", rules, "allow")
+    ok(r is not None, "FromBase64String 解码形态拦")
+    ok(check_command_against_rules("python build.py --release", rules, "allow") is None,
+       "良性 python 脚本执行不误报（-c 形态才拦）")
+    ok(check_command_against_rules("pwsh -NoProfile -File deploy.ps1", rules, "allow") is None,
+       "pwsh -File 正常脚本不误报")
+
     print(f"\n共 {PASS} 项断言全部通过")
     return 0
 

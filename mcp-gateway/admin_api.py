@@ -78,9 +78,26 @@ def _err(status, message, code=None):
 
 
 def _require_auth(request):
+    """管理页会话校验（P1 链4：默认口令待改时强制改密）。
+
+    返回 (user, None) 或 (None, error_response)。
+    default_pwd_pending=1（admin 仍持首启默认口令）时，除登录/自助改密外的
+    全部管理端点返回 423 Locked——首启窗口期 LAN 攻击者拿到 admin/Admin@123
+    只能改密，不能建账户/adopt/改配置。
+    """
     user = _session_user(request)
     if not user:
         return None, _err(403, "session 过期，请重新登录")
+    if db.default_pwd_pending():
+        # 当前正被处理的路径（若调用方为 /api/me/password 则放行）
+        try:
+            path = request.url.path
+        except Exception:
+            path = ""
+        if path not in ("/api/me/password", "/api/login", "/api/logout"):
+            return None, _json(423, {
+                "error": "默认口令未修改：请先修改 admin 默认口令后再执行管理操作",
+                "code": "DEFAULT_PWD_PENDING"})
     return user, None
 
 
@@ -160,8 +177,12 @@ def register_routes(app, agent_client):
             return _err(400, "旧口令不正确")
         db.ex("UPDATE accounts SET password_hash=? WHERE username=?",
               (hash_password(new_password), user))
+        # P1 链4：admin 修改自身口令 = 默认口令威胁解除，清除强制改密标记
+        if user == "admin" and db.default_pwd_pending():
+            db.clear_default_pwd_pending()
         _admin_audit(user, "account_password_change",
-                     f"{user} 自助修改自身口令")
+                     f"{user} 自助修改自身口令" + ("（默认口令已解除）"
+                     if user == "admin" else ""))
         return _json(200, {"ok": True,
                            "message": "口令已修改，下次登录生效（当前会话仍有效）"})
 

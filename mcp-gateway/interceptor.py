@@ -55,6 +55,16 @@ DEFAULT_RULES = [
     (r"certutil\s+(-\w+\s+)*-urlcache", "HIGH", "certutil 下载执行链"),
     (r"invoke-expression|(^|\s)iex\s*\(", "HIGH", "Invoke-Expression/iex 字符串执行"),
     (r"set-executionpolicy\s+\S*bypass", "HIGH", "Set-ExecutionPolicy Bypass 放行脚本"),
+    # D-v4-3-SEC P1 链6：编码执行形态绕过白名单/拦截器（pwsh -enc base64 任意
+    # 脚本、python/node -c 内联代码均使明文规则失效）——按编码形态本身拦截。
+    # 定级 CRITICAL（非 HIGH）：HIGH=allow 账户同样必须拦——编码内容不可审阅，
+    # 白名单对其完全透明，保留 allow 语义等于白名单失效。
+    (r"(-enc(odedcommand)?\b|\s-enc\s)", "CRITICAL", "pwsh -enc/-EncodedCommand 编码执行"),
+    (r"(^|\s)(python|py|python3|node)\s+-{1,2}c[\s=\"']", "CRITICAL",
+     "python/node -c 内联代码执行"),
+    (r"(^|\s)bash\s+(-\w+\s+)*-c[\s=\"']", "CRITICAL", "bash -c 内联命令执行"),
+    (r"frombase64string|\bbase64\s+-d\b|--decode\s*$", "CRITICAL",
+     "base64 解码形态（certutil/bash 解码链）"),
 ]
 
 _RULE_CACHE = {}  # {rule_id: (compiled_re, rule_dict)} —— 编译缓存（规则改后按 id 失效）

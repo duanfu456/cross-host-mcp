@@ -52,8 +52,22 @@ AGENT_CLIENT = AgentClient()
 SESSIONS = {}
 
 
-def build_app() -> FastAPI:
+def build_app(admin_instance=False) -> FastAPI:
+    """构建壳 FastAPI 实例。
+
+    admin_instance=False（默认）：对外 MCP 实例——仅注册 MCP 端点 + agent 心跳。
+    管理 API 与前端只在 admin 实例注册（此前两实例共用同一 app，管理面全部
+    暴露在 0.0.0.0 上，与「管理页仅 127.0.0.1」宣称不符——D-v4-3-SEC P1-1）。
+    MCP 实例上 /api/* 与 / 无路由 → FastAPI 天然 404，无需额外屏蔽中间件
+    （BaseHTTPMiddleware 短路 return 在本 starlette 版本会挂起客户端，已实测
+    卡死 adversarial 套件 E 段——勿用）。
+    admin_instance=True：管理页实例（127.0.0.1:18766）——完整管理 API + 前端。
+    """
     app = FastAPI(title="cross-host-mcp gateway", docs_url=None, redoc_url=None)
+
+    if admin_instance:
+        admin_api.register_routes(app, AGENT_CLIENT)
+        return app
 
     # ================= MCP SSE 端点（:8765）=================
 
@@ -198,10 +212,6 @@ def build_app() -> FastAPI:
         status, resp = await scheduler.heartbeat(payload,
                                                  request.client.host if request.client else "")
         return _raw_json(status, resp)
-
-    # ================= 管理 API + 前端（:8766）=================
-
-    admin_api.register_routes(app, AGENT_CLIENT)
 
     return app
 
@@ -386,7 +396,8 @@ def main():
     print("=" * 64)
 
     admin_api.set_web_dir(BASE_DIR / "web")
-    app = build_app()
+    mcp_app = build_app(admin_instance=False)
+    admin_app = build_app(admin_instance=True)
 
     async def _runner():
         # 壳侧 agent 离线标记后台任务
@@ -396,11 +407,11 @@ def main():
         # 规格要求来源取直连 RemoteAddr，禁止信任代理头：uvicorn 默认
         # proxy_headers=True 且 forwarded_allow_ips 含 127.0.0.1，会把回环来源的
         # X-Forwarded-For 伪造值重写进 request.client.host，击穿 auth.py 的 IP 白名单
-        mcp_cfg = uvicorn.Config(app, host=cfg.get("mcp_host", "0.0.0.0"),
+        mcp_cfg = uvicorn.Config(mcp_app, host=cfg.get("mcp_host", "0.0.0.0"),
                                  port=mcp_port, log_level="warning",
                                  proxy_headers=False)
         mcp_srv = uvicorn.Server(mcp_cfg)
-        admin_cfg = uvicorn.Config(app, host=cfg.get("admin_host", "127.0.0.1"),
+        admin_cfg = uvicorn.Config(admin_app, host=cfg.get("admin_host", "127.0.0.1"),
                                    port=admin_port,
                                    log_level="warning", proxy_headers=False)
         admin_srv = uvicorn.Server(admin_cfg)

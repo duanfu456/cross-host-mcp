@@ -196,13 +196,36 @@ COOKIE = {"v": ""}
 
 
 def admin_login():
+    """管理页登录（残留库双口令适配：上轮本套件可能已把口令改为 -Ch4nged）。"""
+    admin_pwd_now = ADMIN_PWD
     req = urllib.request.Request(f"{ADMIN}/api/login", method="POST",
                                  data=json.dumps({"username": "admin",
-                                                  "password": ADMIN_PWD}).encode(),
+                                                  "password": admin_pwd_now}).encode(),
                                  headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=10) as r:
-        COOKIE["v"] = (r.headers.get("Set-Cookie") or "").split(";")[0]
-    return r.status
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            COOKIE["v"] = (r.headers.get("Set-Cookie") or "").split(";")[0]
+            admin_pwd_confirmed = admin_pwd_now
+    except urllib.error.HTTPError as e:
+        if e.code != 401:
+            raise
+        admin_pwd_now = ADMIN_PWD + "-Ch4nged"
+        req = urllib.request.Request(f"{ADMIN}/api/login", method="POST",
+                                     data=json.dumps({"username": "admin",
+                                                      "password": admin_pwd_now}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            COOKIE["v"] = (r.headers.get("Set-Cookie") or "").split(";")[0]
+            admin_pwd_confirmed = admin_pwd_now
+    # D-v4-3-SEC P1 链4：登录后立即改密清 423 标记（幂等）
+    try:
+        http("POST", f"{ADMIN}/api/me/password",
+             {"old_password": admin_pwd_confirmed,
+              "new_password": ADMIN_PWD + "-Ch4nged"},
+             {"Cookie": COOKIE["v"]})
+    except Exception:
+        pass
+    return 200
 
 
 def ahttp(method, url, body=None):

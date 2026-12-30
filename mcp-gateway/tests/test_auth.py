@@ -163,8 +163,53 @@ def main():
                 " tool_name='admin_account_password_change' AND username='admin'")
     ok(hit["n"] >= 1, "改密落审计 admin_account_password_change")
 
+    # ============ D-v4-3-SEC 批次一修复断言 ============
+    print("== P0-1: 非 admin-cli 角色登录管理页被拒 ==")
+    # 建 readonly 角色账户（口令正确也不得登管理页）
+    ro_hash = hash_password("ro-pass-1")
+    db.ins("INSERT INTO accounts(username, password_hash, enabled, failed_attempts,"
+           " locked_until, created_at, last_used_at, permissions_json)"
+           " VALUES('ro-sec', ?, 1, 0, NULL, '2026-01-01', NULL, ?)",
+           (ro_hash, '{"role":"readonly"}'))
+    admin_api._SESSIONS.clear()
+    from auth import _ADMIN_LOGIN_FAILS as _alf
+    _alf.clear()
+    resp = client.post("/api/login", json={"username": "ro-sec", "password": "ro-pass-1"})
+    ok(resp.status_code == 401, f"readonly 账户登录管理页 → 401（实际 {resp.status_code}）")
+    hit = db.q1("SELECT COUNT(*) AS n FROM audit_log WHERE"
+                " tool_name='admin_login' AND result_status='denied'"
+                " AND username='ro-sec'")
+    ok(hit["n"] >= 1, "readonly 登录尝试落 denied 审计（ADMIN_ROLE_DENIED）")
+    resp = client.post("/api/login", json={"username": "ro-sec", "password": "WRONG"})
+    ok(resp.status_code == 401, "readonly 错口令同样 401（不泄露角色差异）")
+    # admin-cli 角色仍可登录
+    resp = client.post("/api/login", json={"username": "admin", "password": "NewPass@456"})
+    ok(resp.status_code == 200, "admin-cli 角色登录不受影响")
+
+    print("== P1 链4: 默认口令强制改密（423）==")
+    # 新库重新首启 → default_pwd_pending=1 → 管理端点 423，仅改密/登出放行
+    tmp3 = tempfile.mktemp(suffix=".db")
     db.close()
-    for p in (tmp, tmp2):
+    db.init(tmp3)
+    ok(db.ensure_admin(_bc) == "Admin@123", "新库首启种子（带 default_pwd_pending 标记）")
+    ok(db.default_pwd_pending() is True, "首启后 default_pwd_pending=1")
+    admin_api._SESSIONS.clear()
+    resp = client.post("/api/login", json={"username": "admin", "password": "Admin@123"})
+    ok(resp.status_code == 200, "默认口令可登录（仅用于引导改密）")
+    resp = client.get("/api/accounts")
+    ok(resp.status_code == 423, f"未改密时 /api/accounts → 423（实际 {resp.status_code}）")
+    resp = client.post("/api/accounts", json={"username": "x", "password": "x", "role": "readonly"})
+    ok(resp.status_code == 423, "未改密时建账户 → 423")
+    resp = client.post("/api/me/password",
+                       json={"old_password": "Admin@123", "new_password": "Changed@789"})
+    ok(resp.status_code == 200, "423 期间自助改密仍放行 → 200")
+    ok(db.default_pwd_pending() is False, "admin 改密后 default_pwd_pending 标记清除")
+    resp = client.get("/api/accounts")
+    ok(resp.status_code == 200, "改密后 /api/accounts 恢复 200")
+    db.close()
+
+    db.close()
+    for p in (tmp, tmp2, tmp3):
         try:
             os.remove(p)
         except OSError:

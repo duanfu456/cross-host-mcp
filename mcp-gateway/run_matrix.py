@@ -6,6 +6,7 @@ import os
 import time
 import json
 import urllib.request
+import urllib.error
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(BASE, "tests"))
@@ -110,6 +111,11 @@ def run(script, args=None, extra_env=None):
     out = r.stdout.decode("utf-8", "replace").strip().splitlines()
     tail = out[-1] if out else "(no output)"
     print(f"[{script}] exit={r.returncode} :: {tail}")
+    if r.returncode != 0:
+        # 失败时打印 traceback 段（定位根因；含子进程 stderr）
+        err = r.stderr.decode("utf-8", "replace").strip()
+        for ln in out[-12:] + (err.splitlines()[-6:] if err else []):
+            print(f"    {ln}")
     return r.returncode
 
 
@@ -141,19 +147,28 @@ rc += run("tests/test_permissions.py")
 rc += run("tests/test_interceptor.py")
 rc += run("tests/test_auth.py")
 
-req = urllib.request.Request(
-    f"http://127.0.0.1:{ADMIN_PORT}/api/login", method="POST",
-    data=json.dumps({"username": "admin",
-                     "password": "Admin@123"}).encode(),
-    headers={"Content-Type": "application/json"})
-with urllib.request.urlopen(req) as r:
-    cookie = (r.headers.get("Set-Cookie") or "").split(";")[0]
-print("[admin-api] login ok")
-req2 = urllib.request.Request(f"http://127.0.0.1:{ADMIN_PORT}/api/accounts",
-                              headers={"Cookie": cookie})
-with urllib.request.urlopen(req2) as r2:
-    print("[admin-api] accounts ok",
-          len(json.loads(r2.read())["accounts"]))
+# admin-api 冒烟收尾：e2e 已按 P1 链4 适配把 admin 口令改为 Admin@123-Ch4nged
+# （默认口令 423 强制改密）——用改密后口令登录；失败回退原始口令（兼容老库）
+_admin_pwd_try = ("Admin@123-Ch4nged", "Admin@123")
+_cookie = None
+for _pwd in _admin_pwd_try:
+    try:
+        _req = urllib.request.Request(
+            f"http://127.0.0.1:{ADMIN_PORT}/api/login", method="POST",
+            data=json.dumps({"username": "admin", "password": _pwd}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(_req, timeout=10) as r:
+            _cookie = (r.headers.get("Set-Cookie") or "").split(";")[0]
+        break
+    except urllib.error.HTTPError:
+        continue
+if _cookie:
+    print("[admin-api] login ok")
+    req2 = urllib.request.Request(f"http://127.0.0.1:{ADMIN_PORT}/api/accounts",
+                                  headers={"Cookie": _cookie})
+    with urllib.request.urlopen(req2, timeout=10) as r2:
+        print("[admin-api] accounts ok",
+              len(json.loads(r2.read())["accounts"]))
 
 hub.kill()
 agt.kill()

@@ -48,7 +48,7 @@ def ok(cond, name, evidence=""):
 
 
 def section(title):
-    print(f"\n==== {title} ====")
+    print(f"\n==== {title} ====", flush=True)
 
 
 # ---------------- 环境净化（与 run_matrix.py 同款） ----------------
@@ -249,6 +249,10 @@ def admin_login():
         with urllib.request.urlopen(req, timeout=10) as r:
             cookie_hdr = r.headers.get("Set-Cookie")
         COOKIE["v"] = (cookie_hdr or "").split(";")[0]
+        # D-v4-3-SEC P1 链4：登录后立即改密清 423 标记（幂等）
+        http("POST", f"{ADMIN}/api/me/password",
+             {"old_password": ADMIN_PWD, "new_password": ADMIN_PWD + "-Ch4nged"},
+             {"Cookie": COOKIE["v"]})
     return st, body
 
 
@@ -943,6 +947,18 @@ def phase_agent_offline(host):
 
 def phase_admin_api():
     section("E. 管理 API 攻击")
+    # D-v4-3-SEC P1-1：管理面从对外 MCP 实例摘除——MCP 端口上 /api/* 与 / 一律 404
+    st, body = http("GET", f"{HUB}/api/accounts")
+    ok(st == 404, f"P1-1: MCP 端口 /api/accounts → 404（管理面已屏蔽，实际 {st}）")
+    st, body = http("POST", f"{HUB}/api/login", {"username": "admin", "password": "x"})
+    ok(st == 404, f"P1-1: MCP 端口 /api/login → 404（远程不可达管理登录，实际 {st}）")
+    st, body = http("GET", f"{HUB}/")
+    ok(st == 404, "P1-1: MCP 端口 / → 404（前端不暴露）")
+    st, body = sse_probe(f"{HUB}/sse?auth={b64(ADMIN_USER + ':' + ADMIN_PWD + '-Ch4nged')}")
+    ok(st == 200 and body.get("sse"),
+       "P1-1 对照: MCP 端口 /sse 正常可达（屏蔽不影响 MCP 面）",
+       f"实际 status={st} body={body}（admin 口令已被 P1-4 适配改密；"
+       "用 sse_probe 只读首行即断——http() 的 r.read() 对 SSE 无限流会永久挂起）")
     st, body = http("GET", f"{ADMIN}/api/accounts")
     ok(st == 403, f"未登录访问 /api/accounts → 403（实际 {st}）")
     st, body = http("GET", f"{ADMIN}/api/registration-token")

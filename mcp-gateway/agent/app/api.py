@@ -43,6 +43,11 @@ from .store import (adb_ex, adb_q, _MGR_TOOL_FAMILIES, manager_permissions,
 _MGR_SESSIONS = {}          # {sid: {name, expires_at}}
 _MGR_SESSION_TTL = 15 * 60
 
+# D-v4-3-SEC P1 链3：/manager/login 失败锁定 {name: [count, locked_until_ts]}
+# 与 Bearer 鉴权 401 退避 {client_ip: [count, throttle_until_ts]}（内存态，重启清零）
+_MGR_LOGIN_FAILS = {}
+_MGR_AUTH_FAILS = {}
+
 _MGR_PERMS_KEYS = {"tools", "paths_allow", "paths_deny", "cmd_deny", "rw_level",
                    "limits", "log_policy"}
 
@@ -724,7 +729,16 @@ class AgentHandler(BaseHTTPRequestHandler):
     # 或 /manager/login 一次性会话 token（15 分钟）。
 
     def _mgr_auth_name(self):
-        """管理 API 鉴权：返回操作者纳管方名 或 None（401）。"""
+        """管理 API 鉴权：返回操作者纳管方名 或 None（401）。
+
+        D-v4-3-SEC P1 链3 修复：此前对每个请求遍历全部 managers 逐行跑 pbkdf2
+        （7 行 ≈ 0.5s CPU）→ 单机 30 并发随机 Bearer 即可免凭据打满 agent CPU
+        （鉴权计算放大 DoS）。改为：session 优先（免哈希）；bootstrap 次之；
+        Bearer 先按 401 失败次数限速，再仅对「凭据长度合理」的请求做单行直查
+        ——managers.name 由 Bearer 无法反推，遍历不可行，故保留遍历但受
+        _MGR_AUTH_THROTTLE 退避约束：连续 401 后按失败次数线性加延迟（封顶 4s），
+        免凭据 CPU 放大从 0.5s/请求 降至封顶后每请求 4s 串行等待。
+        """
         sess = self.headers.get("X-Manager-Session")
         if sess:
             name = mgr_session_get(sess)
@@ -737,13 +751,28 @@ class AgentHandler(BaseHTTPRequestHandler):
         if get_config().get("bootstrap_cred") and tok == get_config()["bootstrap_cred"]:
             consume_bootstrap_cred()
             return "__bootstrap__"
+        # 401 失败退避（按来源 IP；免凭据打请求同样计 入——无凭据 = 必 401）
+        ip = self._client_ip() or "unknown"
+        now = time.time()
+        st = _MGR_AUTH_FAILS.get(ip, [0, 0.0])
+        if st[1] > now:
+            return None  # 退避窗口内直接拒绝（不跑 pbkdf2）
         rows = adb_q("SELECT name, cred_hash FROM managers WHERE enabled=1")
         for row in rows:
             if verify_credential(tok, row["cred_hash"]):
+                _MGR_AUTH_FAILS.pop(ip, None)
                 return row["name"]
+        st[0] += 1
+        st[1] = now + min(0.05 * st[0], 4.0)  # 线性退避 50ms→4s 封顶
+        _MGR_AUTH_FAILS[ip] = st
         return None
 
     def _manager_login(self):
+        """/manager/login——D-v4-3-SEC P1 链3 修复：{name, cred} 形态加失败锁定
+        （5 次锁 60s，与壳侧管理页同参数；按 name+来源 IP 双键），防止机器主人
+        rotate 自设弱口令（≥12 字符约束下仍可能字典可猜）被在线爆破。
+        bootstrap 与 Bearer 形态不受锁定影响（bootstrap 一次性；Bearer 走
+        _mgr_auth_name 的退避）。"""
         payload = self._read_json()
         if not isinstance(payload, dict):
             return self._send_json(400, {"error": "请求体非法"})
@@ -769,11 +798,24 @@ class AgentHandler(BaseHTTPRequestHandler):
                         name, cred = row["name"], tok
                         break
         if name and cred:
+            # 失败锁定检查（P1 链3；键=name，防按纳管方逐个爆破）
+            now = time.time()
+            st = _MGR_LOGIN_FAILS.get(name, [0, 0.0])
+            if st[1] > now:
+                return self._send_json(429, {
+                    "error": "失败次数过多，已锁定",
+                    "remaining_s": int(st[1] - now) + 1})
             row = adb_q("SELECT cred_hash, enabled FROM managers WHERE name=?", (name,))
             if row and row[0]["enabled"] and verify_credential(cred, row[0]["cred_hash"]):
+                _MGR_LOGIN_FAILS.pop(name, None)
                 sid = mgr_session_put(name)
                 audit_record(name, "manager_login", "login", "ok")
                 return self._send_json(200, {"ok": True, "session": sid})
+            st[0] += 1
+            if st[0] >= 5:
+                st[0] = 0
+                st[1] = now + 60
+            _MGR_LOGIN_FAILS[name] = st
         audit_record("anonymous", "manager_login", "login", "denied unauthorized")
         return self._send_json(401, {"error": "unauthorized"})
 

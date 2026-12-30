@@ -168,19 +168,54 @@ _COOKIES = {"a": None, "b": None}
 
 
 def admin_cookie(which="a"):
+    """壳管理页登录（缓存 cookie）。
+
+    D-v4-3-SEC P1 链4：新库首启带 default_pwd_pending 标记——登录后立即改密
+    （消除 423 强制改密拦截），再返回 cookie。
+    旧库口令失配（上轮改密残留）→ SQL 重置兜底（与 resilience reset_admin_pwd
+    同款；B 壳库在 B_DIR，A 壳库在工作区 gateway.db）。
+    """
     if _COOKIES[which]:
         return {"Cookie": _COOKIES[which]}
     admin = ADMIN if which == "a" else B_ADMIN
     pwd = ADMIN_PWD
+
+    def _sql_reset():
+        dbp = (BASE / "gateway.db") if which == "a" else (B_DIR / "gateway.db")
+        import bcrypt as _bc
+        h = _bc.hashpw(pwd.encode(), _bc.gensalt(rounds=10)).decode("ascii")
+        conn = sqlite3.connect(str(dbp), timeout=10)
+        conn.execute("UPDATE accounts SET password_hash=?, enabled=1, failed_attempts=0,"
+                     " locked_until=NULL WHERE username='admin'", (h,))
+        conn.commit()
+        conn.close()
+
     for _ in range(2):
         req = urllib.request.Request(
             f"{admin}/api/login", method="POST",
             data=json.dumps({"username": ADMIN_USER, "password": pwd}).encode(),
             headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=10) as r:
-            if r.status == 200:
-                _COOKIES[which] = (r.headers.get("Set-Cookie") or "").split(";")[0]
-                return {"Cookie": _COOKIES[which]}
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                if r.status == 200:
+                    cookie = (r.headers.get("Set-Cookie") or "").split(";")[0]
+                    # 默认口令待改 → 立即改密（P1 链4 适配；幂等：已改过则 400 跳过）
+                    try:
+                        urllib.request.urlopen(urllib.request.Request(
+                            f"{admin}/api/me/password", method="POST",
+                            data=json.dumps({"old_password": pwd,
+                                             "new_password": pwd + "-Ch4nged"}).encode(),
+                            headers={"Content-Type": "application/json",
+                                     "Cookie": cookie}), timeout=10)
+                    except Exception:
+                        pass
+                    _COOKIES[which] = cookie
+                    return {"Cookie": _COOKIES[which]}
+        except urllib.error.HTTPError as e:
+            if e.code == 401 and _ == 0:
+                _sql_reset()  # 旧库口令失配 → 重置为 ADMIN_PWD 后重试
+                continue
+            raise
         time.sleep(1)
     raise AssertionError(f"壳 {which} 管理页登录失败")
 

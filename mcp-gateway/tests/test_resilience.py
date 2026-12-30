@@ -149,7 +149,11 @@ _SESSION_COOKIE = {"v": None}
 
 
 def admin_cookie():
-    """管理页 session cookie（登录一次复用；锁定时 SQL 重置口令兜底）。"""
+    """管理页 session cookie（登录一次复用；锁定时 SQL 重置口令兜底）。
+
+    D-v4-3-SEC P1 链4：登录后立即改密（清 default_pwd_pending 标记，消除 423
+    强制改密拦截）——幂等：已改过则 400 跳过；cookie 登录不变。
+    """
     if _SESSION_COOKIE["v"]:
         return _SESSION_COOKIE["v"]
     st, _ = http("POST", f"{ADMIN}/api/login",
@@ -165,6 +169,12 @@ def admin_cookie():
         headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=10) as r:
         _SESSION_COOKIE["v"] = (r.headers.get("Set-Cookie") or "").split(";")[0]
+    try:
+        http("POST", f"{ADMIN}/api/me/password",
+             {"old_password": ADMIN_PWD, "new_password": ADMIN_PWD + "-Ch4nged"},
+             headers={"Cookie": _SESSION_COOKIE["v"]})
+    except Exception:
+        pass
     return _SESSION_COOKIE["v"]
 
 
