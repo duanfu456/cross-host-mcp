@@ -1,0 +1,38 @@
+# ===== 运行态文件（启动自动重建，不入库）=====
+gateway.db
+gateway.db-shm
+gateway.db-wal
+mcp-gateway/gateway.db*
+mcp-gateway/agent/agent.db*
+mcp-gateway/agent/agent.db-shm
+mcp-gateway/agent/agent.db-wal
+mcp-gateway/agent/jobs/
+mcp-gateway/agent/logs/
+mcp-gateway/hub_console.txt
+mcp-gateway/hub.pid
+mcp-gateway/_runtime_info.txt
+
+# ===== 测试运行残留（重跑即再生）=====
+mcp-gateway/tests/_*.log
+mcp-gateway/tests/_*.tmp
+mcp-gateway/tests/_*.txt
+mcp-gateway/tests/_e2e_mgr_cred.tmp
+
+# ===== Python 缓存 =====
+__pycache__/
+*.pyc
+
+# ===== 构建产物（可由 build_pyz.py / build_exe.py 再生）=====
+mcp-gateway/agent/agent.pyz
+mcp-gateway/dist/
+mcp-gateway/_exe_smoke/
+mcp-gateway/build/
+
+# ===== 发布包（可由 make_split_packages.py 再生）=====
+*.zip
+
+# ===== 历史调试存档（无保留价值，不随仓库走）=====
+mcp-gateway/_archive/
+
+# ===== WorkBuddy 会话数据 =====
+.workbuddy/

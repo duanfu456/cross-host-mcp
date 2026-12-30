@@ -1,0 +1,14 @@
+{
+  "mcp_host": "0.0.0.0",
+  "mcp_port": 18765,
+  "admin_host": "127.0.0.1",
+  "admin_port": 18766,
+  "db_path": "gateway.db",
+  "lock_threshold": 5,
+  "lock_minutes": 60,
+  "heartbeat_interval_s": 30,
+  "agent_timeout_s": 120,
+  "job_timeout_minutes": 120,
+  "max_concurrent_jobs_per_account": 3,
+  "tunnel_allowed_ports": []
+}

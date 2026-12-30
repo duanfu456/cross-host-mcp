@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>cross-host-mcp 管理控制台</title>
+<style>
+:root{
+  --bg:#F7F8FC;--sidebar:#EEF1F8;--card:#FFFFFF;--ink:#1B1B1F;--ink-2:#3C4043;
+  --ink-3:#52525B;--gray:#5F6368;--gray-lt:#80868B;--ph:#9AA0A6;--line:#E5E7EB;
+  --line-2:#D4D4D8;--blue:#1A73E8;--blue-bg:#E8F0FE;--red:#C5221F;--red-bg:#FCE8E6;
+  --red-line:#EA4335;--yellow-bg:#FEF7E0;--yellow-tx:#B06000;--green:#137333;
+  --green-bg:#E6F4EA;--amber:#B06000;--amber-bg:#FEF7E0;--gray-bg:#F1F3F4;
+  --tag-bg:#F1F3F4;--row-hover:#F7F8FC;
+  --shadow-card:0 1px 2px rgba(60,64,67,0.06);--shadow-pop:0 4px 12px rgba(60,64,67,0.10);
+  --mono:'JetBrains Mono',ui-monospace,'SF Mono',Consolas,monospace;
+  --sans:'Inter','PingFang SC','Noto Sans SC','Microsoft YaHei',system-ui,sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;background:var(--bg);font-family:var(--sans);color:var(--ink);overflow:hidden}
+.screen{position:absolute;inset:0;background:var(--bg);display:none}
+.screen.active{display:flex}
+.screen.hcol{flex-direction:column;align-items:center;justify-content:center}
+
+/* sidebar */
+.sidebar{width:232px;height:100%;background:var(--sidebar);display:flex;flex-direction:column;padding:16px;gap:8px;flex:0 0 auto}
+.ws-name{font-size:15px;font-weight:600;color:var(--ink);width:100%;margin-bottom:8px}
+.nav{width:100%;height:40px;border-radius:24px;display:flex;align-items:center;gap:10px;padding:0 16px;cursor:pointer;color:var(--ink-2);font-size:14px;font-weight:400;border:none;background:transparent;text-align:left;font-family:var(--sans)}
+.nav.active{background:var(--blue);color:#fff;font-weight:500}
+.nav:not(.active):hover{background:#E8EAED}
+
+/* main */
+.main{flex:1;height:100%;display:flex;flex-direction:column;padding:24px;gap:16px;overflow:auto;min-width:0}
+.page-head{display:flex;align-items:center;justify-content:space-between;width:100%}
+.page-title{font-size:22px;font-weight:600;color:var(--ink)}
+.btn-primary{height:36px;padding:0 16px;background:var(--blue);border:none;border-radius:4px;display:inline-flex;align-items:center;gap:6px;color:#fff;font-size:14px;font-weight:500;font-family:var(--sans);cursor:pointer}
+.btn-primary:hover{background:#1765CC}
+.btn-outline{height:36px;padding:0 14px;background:#fff;border:1px solid var(--line-2);border-radius:4px;display:inline-flex;align-items:center;gap:6px;color:var(--ink-2);font-size:13px;cursor:pointer;font-family:var(--sans)}
+.btn-outline:hover{background:var(--row-hover)}
+.btn-danger-o{height:36px;padding:0 14px;background:#fff;border:1px solid var(--red-line);border-radius:4px;display:inline-flex;align-items:center;color:var(--red);font-size:13px;cursor:pointer;font-family:var(--sans)}
+.btn-danger-o:hover{background:#FCE8E6}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-card)}
+.hintbar{width:100%;height:36px;background:var(--blue-bg);border-radius:4px;display:flex;align-items:center;gap:8px;padding:0 14px;font-size:12px;color:var(--blue)}
+.mono{font-family:var(--mono)}
+
+/* tables */
+.table{width:100%;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-card);display:flex;flex-direction:column;overflow:hidden}
+.trow{display:flex;align-items:center;width:100%;min-height:48px;padding:0 20px}
+.trow.head{min-height:44px;border-bottom:1px solid var(--line)}
+.trow.head .tc{font-size:12px;font-weight:500;color:var(--gray)}
+.trow:not(.head):hover{background:var(--row-hover)}
+.tc{display:flex;align-items:center;overflow:hidden;font-size:13px;color:var(--ink)}
+
+/* pills */
+.pill{display:inline-flex;align-items:center;height:22px;padding:0 10px;border-radius:11px;font-size:11px;font-family:var(--mono)}
+.pill.ok{background:var(--green-bg);color:var(--green)}
+.pill.denied{background:var(--amber-bg);color:var(--amber)}
+.pill.blocked{background:var(--red-bg);color:var(--red)}
+.pill.error{background:var(--gray-bg);color:var(--ink-2)}
+.pill.crit{background:var(--red-bg);color:var(--red);font-weight:500}
+.pill.high{background:var(--yellow-bg);color:var(--yellow-tx);font-weight:500}
+.pill.builtin{background:var(--gray-bg);color:var(--gray);font-weight:500;font-size:10px}
+.pill.self{background:var(--blue-bg);color:var(--blue);font-weight:500;font-size:10px}
+.pill.online{background:var(--green-bg);color:var(--green);font-weight:500}
+.pill.offline{background:var(--gray-bg);color:var(--gray);font-weight:500}
+.pill.disabled{background:var(--red-bg);color:var(--red);font-weight:500}
+.st-on{color:var(--green);font-size:12px}
+.st-off{color:var(--gray);font-size:12px}
+.st-lock{color:var(--red);font-size:12px;font-family:var(--mono)}
+.st-dim{color:var(--ph);font-size:12px;font-family:var(--mono)}
+.pill.route{background:var(--blue-bg);color:var(--blue);font-weight:500;font-size:10px}
+.pill.route-hub{background:var(--yellow-bg);color:var(--yellow-tx);font-weight:500;font-size:10px}
+.ov-badge{display:inline-flex;align-items:center;height:16px;padding:0 8px;background:var(--blue-bg);border-radius:8px;font-size:10px;font-weight:500;color:var(--blue);width:fit-content;margin-top:3px}
+.op-link{color:var(--blue);font-size:13px;margin-right:14px;cursor:pointer;text-decoration:none}
+.op-link:hover{text-decoration:underline}
+.op-link:last-child{margin-right:0}
+.op-link.danger{color:var(--red)}
+
+/* inputs */
+.sel,.inp,input[type=text],input[type=password]{height:32px;background:#fff;border:1px solid var(--line-2);border-radius:4px;padding:0 10px;font-size:13px;color:var(--ink);font-family:var(--sans)}
+select.sel{cursor:pointer}
+.flab{font-size:13px;color:var(--gray)}
+.ck-inline{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink);cursor:pointer}
+.filter-row{display:flex;align-items:center;gap:12px;width:100%;flex-wrap:wrap}
+
+/* login */
+.login-card{width:400px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-card);padding:40px;display:flex;flex-direction:column;gap:22px}
+.brand{display:flex;align-items:center;gap:12px;width:100%}
+.brand .t1{font-size:17px;font-weight:600;color:var(--ink)}
+.brand .t2{font-size:12px;color:var(--gray);margin-top:3px}
+.fld{display:flex;flex-direction:column;gap:6px;width:100%}
+.fld label{font-size:13px;font-weight:500;color:var(--ink)}
+.fld input{height:40px;border:1px solid var(--line-2);border-radius:4px;padding:0 12px;font-size:14px;width:100%}
+.fld input.mono{font-family:var(--mono)}
+.btn-login{width:100%;height:40px;background:var(--blue);border:none;border-radius:4px;color:#fff;font-size:14px;font-weight:500;cursor:pointer;font-family:var(--sans)}
+.btn-login:hover{background:#1765CC}
+.btn-login:disabled{background:var(--gray-lt);cursor:not-allowed}
+.login-tip{font-size:12px;color:var(--gray-lt);text-align:center;width:100%}
+.err-tip{font-size:12px;color:var(--red);text-align:center;min-height:16px}
+
+/* permission edit */
+.acct-pill{display:inline-flex;align-items:center;height:28px;background:var(--blue-bg);border-radius:14px;padding:0 12px;font-size:13px;font-family:var(--mono);color:var(--blue)}
+.edit-card{width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-card);padding:24px;display:flex;flex-direction:column;gap:20px}
+.sec-title{font-size:13px;font-weight:500;color:var(--gray)}
+.ck-grid{display:flex;flex-wrap:wrap;gap:12px;width:100%}
+.ck-grid .ck{width:150px;height:32px;padding:0 8px;display:flex;align-items:center;gap:8px;font-size:13px;border:1px solid var(--line-2);border-radius:4px;background:#fff}
+.dual{display:flex;gap:24px;width:100%;flex-wrap:wrap}
+.dual .col{flex:1;display:flex;flex-direction:column;gap:8px;min-width:280px}
+.list-card{border:1px solid var(--line);border-radius:4px;background:#FAFBFC;padding:8px;display:flex;flex-direction:column;gap:4px}
+.li-row{display:flex;align-items:center;justify-content:space-between;height:28px;padding:0 8px;border-radius:3px;font-size:12px;font-family:var(--mono);color:var(--ink)}
+.li-row .x{cursor:pointer;color:var(--red);margin-left:8px}
+.li-add{display:flex;align-items:center;gap:6px;height:30px;padding:0 4px}
+.base-card{width:100%;background:#FAFBFC;border:1px solid var(--line);border-radius:4px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.base-r1{display:flex;gap:8px;flex-wrap:wrap}
+.gtag{display:inline-flex;align-items:center;height:22px;background:var(--green-bg);border-radius:11px;padding:0 10px;font-size:11px;font-family:var(--mono);color:var(--green)}
+.gtag.off{background:var(--gray-bg);color:var(--gray)}
+.base-r2{display:flex;gap:24px;font-size:12px;color:var(--ink-3);flex-wrap:wrap}
+.ov-row{display:flex;align-items:center;gap:10px;width:100%}
+.dim-badge{display:inline-flex;align-items:center;height:22px;background:var(--blue-bg);border-radius:11px;padding:0 10px;font-size:11px;font-weight:500;color:var(--blue)}
+.ov-val{font-size:12px;font-family:var(--mono);color:var(--ink);overflow:hidden;text-overflow:ellipsis}
+.ov-del{height:22px;padding:0 8px;border:1px solid var(--red-line);border-radius:3px;background:#fff;display:inline-flex;align-items:center;font-size:11px;color:var(--red);cursor:pointer;font-family:var(--sans);margin-left:auto}
+.act-row{display:flex;align-items:center;gap:12px}
+.eff-tip{font-size:12px;color:var(--gray-lt)}
+.rd{display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
+.rd input{accent-color:var(--blue)}
+
+/* audit */
+.filter-card{width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-card);padding:16px;display:flex;flex-direction:column;gap:10px}
+.fr1{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.audit-row{display:flex;flex-direction:column;width:100%}
+.a-main{display:flex;align-items:center;width:100%;min-height:44px;padding:0 20px;cursor:pointer}
+.a-main:hover{background:var(--row-hover)}
+.a-exp{background:#FAFBFC;padding:6px 20px 10px 40px;display:none;flex-direction:column;gap:4px;border-top:1px dashed var(--line)}
+.audit-row.open .a-exp{display:flex}
+.a-exp .cmd{font-size:12px;font-family:var(--mono);color:var(--ink);word-break:break-all}
+.a-exp .rule{font-size:12px;color:var(--red)}
+.pager{display:flex;align-items:center;justify-content:flex-end;height:44px;padding:0 20px;gap:12px;font-size:12px;font-family:var(--mono);color:var(--gray)}
+
+/* dialog */
+.dlg-mask{position:fixed;inset:0;background:rgba(27,27,31,0.4);display:none;align-items:center;justify-content:center;z-index:50}
+.dlg-mask.show{display:flex}
+.dlg{width:440px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-pop);padding:28px;display:flex;flex-direction:column;gap:16px;max-height:86vh;overflow:auto}
+.dlg h3{font-size:18px;font-weight:600;color:var(--ink)}
+.dlg .fld input,.dlg .fld select{height:36px}
+.dlg .lab-sub{font-size:11px;color:var(--gray-lt);width:100%;line-height:1.5}
+.dlg .btn-row{display:flex;gap:10px;justify-content:flex-end;width:100%}
+.btn-cancel{width:76px;height:36px;background:#fff;border:1px solid var(--line-2);border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--ink-2);cursor:pointer;font-family:var(--sans)}
+.btn-ok{width:96px;height:36px;background:var(--blue);border:none;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;color:#fff;cursor:pointer;font-family:var(--sans)}
+.btn-ok:disabled{background:var(--gray-lt)}
+.dlg-err{font-size:12px;color:var(--red);min-height:14px}
+.back-link{height:32px;padding:0 12px;background:#fff;border:1px solid var(--line-2);border-radius:4px;display:inline-flex;align-items:center;font-size:13px;color:var(--ink-2);cursor:pointer;font-family:var(--sans)}
+</style>
+</head>
+<body>
+
+<!-- ============ P1 登录页 ============ -->
+<section class="screen hcol active" id="s-login">
+  <div class="login-card">
+    <div class="brand">
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none"><rect x="5" y="10" width="14" height="10" rx="2" stroke="#1A73E8" stroke-width="1.8"/><path d="M8 10V7.5a4 4 0 018 0V10" stroke="#1A73E8" stroke-width="1.8"/><circle cx="12" cy="14.5" r="1.4" fill="#1A73E8"/></svg>
+      <div><div class="t1">cross-host-mcp 管理控制台</div><div class="t2">仅限本机 127.0.0.1:8766 访问</div></div>
+    </div>
+    <div class="fld"><label>用户名</label><input class="mono" id="li-user" autocomplete="username"></div>
+    <div class="fld"><label>口令</label><input class="mono" type="password" id="li-pass" autocomplete="current-password"></div>
+    <button class="btn-login" id="li-btn" onclick="doLogin()">登  录</button>
+    <div class="err-tip" id="li-err"></div>
+    <div class="login-tip">默认口令见服务控制台首启提示（admin / Admin@123），登录后请尽快在侧栏「改密」修改</div>
+  </div>
+</section>
+
+<!-- ============ 主框架（侧栏 + 内容）============ -->
+<section class="screen" id="s-main">
+  <aside class="sidebar">
+    <div class="ws-name">cross-host-mcp</div>
+    <button class="nav" data-page="accounts" onclick="goto('accounts')">👤 账户管理</button>
+    <button class="nav" data-page="roles" onclick="goto('roles')">▦ 角色模板</button>
+    <button class="nav" data-page="rules" onclick="goto('rules')">🛡 拦截规则</button>
+    <button class="nav" data-page="audit" onclick="goto('audit')">▤ 审计查询</button>
+    <button class="nav" data-page="hosts" onclick="goto('hosts')">🖥 目标机</button>
+    <div style="margin-top:auto;display:flex;flex-direction:column;gap:4px">
+      <span id="me-user" class="st-dim" style="padding:0 16px;font-size:11px"></span>
+      <button class="nav" onclick="dlgChangePwd()">🔑 改密</button>
+      <button class="nav" style="color:var(--red)" onclick="doLogout()">退出登录</button>
+    </div>
+  </aside>
+  <div class="main" id="page-root"></div>
+</section>
+
+<!-- ============ 通用弹窗 ============ -->
+<div class="dlg-mask" id="dlg-mask">
+  <div class="dlg" id="dlg-body"></div>
+</div>
+
+<script>
+/* ================= 基础设施 ================= */
+const $ = sel => document.querySelector(sel);
+let PAGE = 'accounts';
+
+async function api(method, path, body) {
+  // 统一 fetch 封装：JSON 收发 + 401/403/429 错误抛出（前端永不白屏：调用方 try/catch）
+  const opt = {method, headers: {}, credentials: 'same-origin'};
+  if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  let resp;
+  try { resp = await fetch(path, opt); }
+  catch (e) { throw new Error('网络错误：服务未响应'); }
+  let data = {};
+  try { data = await resp.json(); } catch (e) {}
+  if (!resp.ok) {
+    if (resp.status === 403 && path !== '/api/login') { showLogin(); throw new Error('会话过期，请重新登录'); }
+    throw new Error(data.error || (data.message || ('HTTP ' + resp.status)));
+  }
+  return data;
+}
+
+function esc(s) { // 防 XSS：所有动态文本经转义渲染
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function toast(msg, isErr) {
+  const t = document.createElement('div');
+  t.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);padding:10px 20px;border-radius:6px;font-size:13px;z-index:99;box-shadow:0 4px 12px rgba(0,0,0,.15);background:' + (isErr ? '#FCE8E6;color:#C5221F' : '#E6F4EA;color:#137333');
+  t.textContent = msg; document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+function dlgOpen(html) { $('#dlg-body').innerHTML = html; $('#dlg-mask').classList.add('show'); }
+function dlgClose() { $('#dlg-mask').classList.remove('show'); }
+
+/* ================= 登录 ================= */
+let lockTimer = null;
+async function doLogin() {
+  const user = $('#li-user').value.trim(), pass = $('#li-pass').value;
+  const btn = $('#li-btn'); btn.disabled = true; $('#li-err').textContent = '';
+  try {
+    await api('POST', '/api/login', {username: user, password: pass});
+    showMain();
+  } catch (e) {
+    $('#li-err').textContent = e.message;
+    if (e.message.includes('锁定')) {
+      // 锁定倒计时（服务端返回 remaining_s 时按其计时，否则默认 60s）
+      let left = 60;
+      try { const r = await fetch('/api/login', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}); if (r.status === 429) { const d = await r.json(); if (d.remaining_s) left = d.remaining_s; } } catch (_) {}
+      startLockCountdown(left);
+    }
+  } finally { btn.disabled = false; }
+}
+function startLockCountdown(sec) {
+  clearInterval(lockTimer);
+  const btn = $('#li-btn');
+  btn.disabled = true;
+  const tick = () => {
+    if (sec <= 0) { clearInterval(lockTimer); btn.disabled = false; $('#li-err').textContent = '已解锁，可重试'; return; }
+    $('#li-err').textContent = `失败次数过多，已锁定 ${sec} 秒`;
+    sec -= 1;
+  };
+  tick(); lockTimer = setInterval(tick, 1000);
+}
+async function doLogout() { clearInterval(TUN_TIMER); try { await api('POST', '/api/logout', {}); } catch (_) {} showLogin(); }
+function showLogin() { $('#s-main').classList.remove('active'); $('#s-login').classList.add('active'); }
+async function showMain() {
+  $('#s-login').classList.remove('active'); $('#s-main').classList.add('active');
+  // 页头显示当前登录用户名（help 动态段有 account 字段，单一数据源复用）
+  try { const h = await api('GET', '/api/help'); $('#me-user').textContent = '当前用户: ' + (h.dynamic?.account || ''); } catch (_) {}
+  goto('accounts');
+}
+
+/* ================= 自助改密（当前登录用户改自己口令）================= */
+function dlgChangePwd() {
+  dlgOpen(`<h3>修改我的口令</h3>
+    <div class="fld"><label>旧口令</label><input class="mono" type="password" id="pw-old" autocomplete="current-password"></div>
+    <div class="fld"><label>新口令（长度≥8）</label><input class="mono" type="password" id="pw-new" autocomplete="new-password"></div>
+    <div class="fld"><label>确认新口令</label><input class="mono" type="password" id="pw-new2" autocomplete="new-password"></div>
+    <div class="dlg-err" id="pw-err"></div>
+    <div class="btn-row"><button class="btn-cancel" onclick="dlgClose()">取消</button>
+      <button class="btn-ok" onclick="submitChangePwd()">确 定</button></div>`);
+}
+async function submitChangePwd() {
+  const oldP = $('#pw-old').value, newP = $('#pw-new').value, newP2 = $('#pw-new2').value;
+  if (!newP || newP.length < 8) { $('#pw-err').textContent = '新口令必填且长度≥8'; return; }
+  if (newP !== newP2) { $('#pw-err').textContent = '两次输入的新口令不一致'; return; }
+  try {
+    await api('POST', '/api/me/password', {old_password: oldP, new_password: newP});
+    dlgClose(); toast('口令已修改，下次登录生效');
+  } catch (e) { $('#pw-err').textContent = e.message; }
+}
+
+/* ================= 页面路由 ================= */
+function goto(page) {
+  PAGE = page;
+  if (page !== 'hosts') clearInterval(TUN_TIMER);   // 离开目标机页：停活动隧道轮询
+  document.querySelectorAll('#s-main .nav').forEach(n => n.classList.toggle('active', n.dataset.page === page));
+  const root = $('#page-root');
+  root.innerHTML = '<div style="color:var(--gray);font-size:13px;padding:24px">加载中…</div>';
+  const renderers = {accounts: pageAccounts, roles: pageRoles, rules: pageRules, audit: pageAudit, hosts: pageHosts, perm: pagePerm};
+  (renderers[page] || pageAccounts)().catch(e => { // fetch 失败不白屏
+    root.innerHTML = `<div class="hintbar" style="height:auto;padding:12px;background:#FCE8E6;color:#C5221F">加载失败：${esc(e.message)}</div>`;
+  });
+}
+
+/* ================= P2 账户管理 ================= */
+let CACHE_TEMPLATES = [], CACHE_AGENTS = [];
+async function pageAccounts() {
+  const [acct, tpl] = await Promise.all([api('GET', '/api/accounts'), api('GET', '/api/role-templates')]);
+  CACHE_TEMPLATES = tpl.templates;
+  const rows = acct.accounts.map(a => {
+    const roleDisp = a.role ? esc(a.role) : '自定义 (脱离模板)';
+    const roleSel = `<select class="sel" style="width:150px;font-size:12px" onchange="changeRole(${a.id}, this.value)" ${a.username === 'admin' ? 'disabled title="内置管理员"' : ''}>
+      ${CACHE_TEMPLATES.map(t => `<option value="${esc(t.name)}" ${t.name === a.role ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
+      ${a.role ? '' : '<option selected>自定义</option>'}</select>`;
+    const lock = a.locked ? `<span class="st-lock">锁 ${a.locked_minutes_left}min</span>` : '<span class="st-dim">—</span>';
+    const lastUsed = a.last_used_at ? esc(a.last_used_at.slice(11, 16)) : '<span class="st-dim">从未</span>';
+    const ops = [];
+    ops.push(`<a class="op-link" onclick="toggleAccount(${a.id}, ${a.enabled ? 'false' : 'true'})">${a.enabled ? '停用' : '启用'}</a>`);
+    if (a.locked) ops.push(`<a class="op-link" onclick="unlockAccount(${a.id})">解锁</a>`);
+    ops.push(`<a class="op-link" onclick="gotoPerm(${a.id}, '${esc(a.username)}')">权限→</a>`);
+    if (a.username !== 'admin') ops.push(`<a class="op-link danger" onclick="deleteAccount(${a.id}, '${esc(a.username)}')">删除</a>`);
+    return `<div class="trow">
+      <div class="tc" style="width:130px"><b>${esc(a.username)}</b></div>
+      <div class="tc" style="width:210px;flex-direction:column;align-items:flex-start">${roleSel}
+        ${a.override_count > 0 ? `<span class="ov-badge">+${a.override_count} 项覆盖</span>` : ''}</div>
+      <div class="tc" style="width:70px">${a.enabled ? '<span class="st-on">启用</span>' : '<span class="st-off">禁用</span>'}</div>
+      <div class="tc" style="width:100px">${lock}</div>
+      <div class="tc" style="width:80px">${lastUsed}</div>
+      <div class="tc" style="flex:1">${ops.join('')}</div>
+    </div>`;
+  }).join('');
+  $('#page-root').innerHTML = `
+    <div class="page-head"><div class="page-title">账户管理</div>
+      <button class="btn-primary" onclick="dlgNewAccount()">＋ 新建账户</button></div>
+    <div class="hintbar">ⓘ 访问控制三要素：账号 + 口令 + 来源 IP。权限按角色组管理：切下拉即生效；例外需求用「权限→」添加覆盖项。</div>
+    <div class="table">
+      <div class="trow head"><div class="tc" style="width:130px">用户名</div><div class="tc" style="width:210px">角色</div><div class="tc" style="width:70px">启用</div><div class="tc" style="width:100px">锁定状态</div><div class="tc" style="width:80px">最近使用</div><div class="tc" style="flex:1">操作</div></div>
+      ${rows || '<div class="trow"><div class="tc" style="color:var(--gray)">暂无账户</div></div>'}
+    </div>`;
+}
+async function changeRole(id, role) {
+  if (!role || role === '自定义') return;
+  if (!confirm('切换角色将重置该账户的自定义覆盖项，确定？')) { goto('accounts'); return; }
+  try { await api('PATCH', `/api/accounts/${id}`, {role, overrides: {}}); toast('角色已切换（覆盖项已重置）'); goto('accounts'); }
+  catch (e) { toast(e.message, true); goto('accounts'); }
+}
+async function toggleAccount(id, enabled) {
+  try { await api('PATCH', `/api/accounts/${id}`, {enabled}); toast(enabled ? '已启用' : '已停用'); goto('accounts'); }
+  catch (e) { toast(e.message, true); }
+}
+async function unlockAccount(id) {
+  try { await api('POST', `/api/accounts/${id}/unlock`, {}); toast('已解锁'); goto('accounts'); }
+  catch (e) { toast(e.message, true); }
+}
+async function deleteAccount(id, name) {
+  if (!confirm(`确认删除账户「${name}」？其权限集一并移除（历史审计保留）。`)) return;
+  try { await api('DELETE', `/api/accounts/${id}`); toast('已删除'); goto('accounts'); }
+  catch (e) { toast(e.message, true); }
+}
+function dlgNewAccount() {
+  const opts = CACHE_TEMPLATES.map(t => `<option value="${esc(t.name)}">${esc(t.name)} · ${esc(t.description || '')}</option>`).join('');
+  const hostOpts = CACHE_AGENTS.map(a => `<option value="${esc(a.hostname)}">${esc(a.hostname)}</option>`).join('');
+  dlgOpen(`<h3>新建账户</h3>
+    <div class="fld"><label>用户名</label><input class="mono" id="na-user"></div>
+    <div class="fld"><label>口令</label><input class="mono" type="password" id="na-pass"></div>
+    <div class="fld"><label>角色组（权限随组，无需逐项配置）</label>
+      <select class="sel" id="na-role" style="height:36px;width:100%">${opts}</select></div>
+    <div class="fld" id="na-hosts-fld" style="display:none"><label>主机白名单（该模板建议填写）</label>
+      <select class="sel" id="na-hosts" multiple style="height:64px">${hostOpts}</select>
+      <div class="lab-sub">按住 Ctrl 多选；不选 = 主机不限。</div></div>
+    <div class="fld"><label>来源 IP 白名单（可选，账号+口令之外的第三道门）</label>
+      <input class="mono" id="na-ips" placeholder="如 192.168.1.50 或 10.0.8.0/24">
+      <div class="lab-sub">单 IP 或 CIDR，逗号分隔；留空 = 不限来源。白名单外来源即使口令正确也会被 403 拒绝且不触发锁定。</div></div>
+    <div class="dlg-err" id="na-err"></div>
+    <div class="btn-row"><button class="btn-cancel" onclick="dlgClose()">取消</button>
+      <button class="btn-ok" onclick="submitNewAccount()">创 建</button></div>`);
+  $('#na-role').addEventListener('change', e => {
+    const t = CACHE_TEMPLATES.find(x => x.name === e.target.value);
+    $('#na-hosts-fld').style.display = (t && !t.permissions.allowed_hosts?.length && ['builder','deployer'].includes(t.name)) ? '' : 'none';
+  });
+}
+async function submitNewAccount() {
+  const hosts = Array.from($('#na-hosts')?.selectedOptions || []).map(o => o.value);
+  const ips = $('#na-ips').value.trim();
+  const body = {username: $('#na-user').value.trim(), password: $('#na-pass').value,
+                role: $('#na-role').value, allowed_hosts: hosts};
+  if (ips) body.allowed_ips = ips.split(',').map(s => s.trim()).filter(Boolean);
+  try {
+    await api('POST', '/api/accounts', body);
+    dlgClose(); toast('账户已创建（保存即生效）'); goto('accounts');
+  } catch (e) { $('#na-err').textContent = e.message; }
+}
+
+/* ================= P3 权限编辑（基线 + 覆盖两段式）================= */
+let PERM_ACCT = null;
+async function gotoPerm(id, name) {
+  PERM_ACCT = {id, name};
+  PAGE = 'perm';
+  document.querySelectorAll('#s-main .nav').forEach(n => n.classList.remove('active'));
+  goto(id);
+}
+async function pagePerm() {
+  if (!PERM_ACCT) { goto('accounts'); return; }
+  const d = await api('GET', `/api/accounts/${PERM_ACCT.id}`);
+  const tpl = d.template, ov = d.overrides || {}, eff = d.effective;
+  const toolTags = Object.entries(tpl?.permissions?.tools || {}).map(([k, v]) =>
+    `<span class="gtag ${v ? '' : 'off'}">${esc(k)} ${v ? '✓' : '✗'}</span>`).join('');
+  const dimNames = {tools: '工具开关', allowed_hosts: '主机白名单', allowed_ips: 'IP 白名单',
+                    allowed_paths: '路径白名单', denied_paths: '路径黑名单',
+                    allowed_commands: '命令白名单', denied_commands: '命令黑名单',
+                    read_write_level: '读写等级', high_level_action: 'HIGH 行为'};
+  const ovRows = Object.entries(ov).map(([k, v]) =>
+    `<div class="ov-row"><span class="dim-badge">${dimNames[k] || esc(k)}</span>
+      <span class="ov-val">${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</span>
+      <button class="ov-del" onclick="delOverride('${esc(k)}')">删除此覆盖</button></div>`).join('')
+    || '<div style="font-size:12px;color:var(--gray);padding:4px 8px">暂无覆盖项（全部按模板基线）</div>';
+  $('#page-root').innerHTML = `
+    <div class="page-head"><div style="display:flex;align-items:center;gap:12px">
+      <div class="page-title">权限编辑</div><span class="acct-pill">${esc(d.username)}</span></div>
+      <button class="back-link" onclick="PERM_ACCT=null;goto('accounts')">← 返回列表</button></div>
+    <div class="edit-card">
+      <div class="sec-title">▌模板基线（${esc(d.role || '完全自定义')} · 只读预览，改模板请去「角色模板」页）</div>
+      <div class="base-card">
+        <div class="base-r1">${toolTags || '<span style="font-size:12px;color:var(--gray)">无模板（完全自定义账户）</span>'}</div>
+        <div class="base-r2">
+          <span>主机: ${tpl?.permissions?.allowed_hosts?.length ? esc(tpl.permissions.allowed_hosts.join(', ')) : '不限'}</span>
+          <span>路径: ${tpl?.permissions?.allowed_paths?.length ? esc(tpl.permissions.allowed_paths.join(', ')) : '不限'}</span>
+          <span>命令: ${JSON.stringify(tpl?.permissions?.allowed_commands) === '["*"]' ? '不限' : (tpl?.permissions?.allowed_commands?.length ? esc(tpl.permissions.allowed_commands.join(', ')) : '空(拒一切)')}</span>
+          <span>读写: ${esc(tpl?.permissions?.read_write_level || eff.read_write_level)}</span>
+          <span>HIGH: ${tpl?.permissions?.high_level_action === 'allow' ? '放行' : '拦截'}</span>
+        </div>
+        <details><summary style="font-size:12px;color:var(--blue);cursor:pointer">查看完整基线</summary>
+          <pre class="mono" style="font-size:11px;white-space:pre-wrap">${esc(JSON.stringify(tpl?.permissions, null, 2))}</pre></details>
+      </div>
+      <div class="sec-title">▌覆盖项（${Object.keys(ov).length} 项）— 有效权限 = 模板基线 + 以下差异</div>
+      <div class="list-card">${ovRows}
+        <div class="li-add">
+          <select class="sel" id="ov-dim" style="min-width:140px">
+            ${Object.entries(dimNames).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
+          </select>
+          <input id="ov-val" placeholder="值：true/false、主机/路径/IP、命令名、ro/rw、block/allow" style="flex:1">
+          <button class="btn-primary" style="height:30px;font-size:12px" onclick="addOverride()">添 加</button>
+        </div>
+        <div class="lab-sub" style="font-size:11px;color:var(--gray-lt)">值格式：工具开关=工具名,true/false（如 proc_exec,true）；清单类=逗号分隔；路径必须绝对路径。</div>
+      </div>
+      <div class="act-row">
+        <button class="btn-primary" onclick="saveOverrides()">保 存</button>
+        <button class="btn-outline" onclick="resetOverrides()">全部还原为模板</button>
+        <span class="eff-tip">保存后立即生效，无需重启服务或重连客户端</span>
+      </div>
+      <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;align-items:center;gap:16px">
+        <span class="flab" style="font-weight:500">脱离模板:</span>
+        <label class="rd"><input type="radio" name="detach" ${d.role ? 'checked' : ''} onchange="detachTemplate(false)"> 保持继承（推荐）</label>
+        <label class="rd"><input type="radio" name="detach" ${d.role ? '' : 'checked'} onchange="detachTemplate(true)"> 完全自定义（七维全可编辑）</label>
+      </div>
+      ${!d.role ? renderFullEditor(eff) : ''}
+    </div>`;
+}
+function renderFullEditor(eff) {
+  const tools = Object.entries(eff.tools || {}).map(([k, v]) =>
+    `<label class="ck"><input type="checkbox" data-tools="${k}" ${v ? 'checked' : ''}> ${k}</label>`).join('');
+  return `<div class="sec-title">▌全功能七维编辑器（完全自定义模式）</div>
+    <div class="ck-grid">${tools}</div>
+    <div class="dual">
+      <div class="col"><span class="flab">主机白名单（逗号分隔，空=不限）</span><input class="mono" data-dim="allowed_hosts" value="${esc((eff.allowed_hosts || []).join(','))}"></div>
+      <div class="col"><span class="flab">IP 白名单（逗号分隔，空=不限）</span><input class="mono" data-dim="allowed_ips" value="${esc((eff.allowed_ips || []).join(','))}"></div>
+      <div class="col"><span class="flab">路径白名单（逗号分隔，空=不限）</span><input class="mono" data-dim="allowed_paths" value="${esc((eff.allowed_paths || []).join(','))}"></div>
+      <div class="col"><span class="flab">路径黑名单</span><input class="mono" data-dim="denied_paths" value="${esc((eff.denied_paths || []).join(','))}"></div>
+      <div class="col"><span class="flab">命令白名单（逗号分隔，空=拒一切）</span><input class="mono" data-dim="allowed_commands" value="${esc(JSON.stringify(eff.allowed_commands) === '["*"]' ? '*' : (eff.allowed_commands || []).join(','))}"></div>
+      <div class="col"><span class="flab">命令黑名单</span><input class="mono" data-dim="denied_commands" value="${esc((eff.denied_commands || []).join(','))}"></div>
+      <div class="col"><span class="flab">读写等级</span><select data-dim="read_write_level"><option value="ro" ${eff.read_write_level === 'ro' ? 'selected' : ''}>ro 只读</option><option value="rw" ${eff.read_write_level === 'rw' ? 'selected' : ''}>rw 读写</option></select></div>
+      <div class="col"><span class="flab">HIGH 级行为</span><select data-dim="high_level_action"><option value="block" ${eff.high_level_action !== 'allow' ? 'selected' : ''}>block 拦截</option><option value="allow" ${eff.high_level_action === 'allow' ? 'selected' : ''}>allow 放行</option></select></div>
+    </div>
+    <div class="act-row"><button class="btn-primary" onclick="saveFullCustom()">保存完全自定义权限</button>
+      <span class="eff-tip">以当前有效权限为起点修改；保存即生效</span></div>`;
+}
+function collectFullCustom() {
+  const perms = {};
+  document.querySelectorAll('[data-tools]').forEach(cb => { (perms.tools = perms.tools || {})[cb.dataset.tools] = cb.checked; });
+  document.querySelectorAll('[data-dim]').forEach(inp => {
+    const v = inp.value.trim();
+    if (['allowed_hosts','allowed_ips','allowed_paths','denied_paths','denied_commands'].includes(inp.dataset.dim)) {
+      perms[inp.dataset.dim] = v ? v.split(',').map(s => s.trim()).filter(Boolean) : [];
+    } else if (inp.dataset.dim === 'allowed_commands') {
+      perms.allowed_commands = (v === '*' || !v) ? (v === '*' ? ['*'] : []) : v.split(',').map(s => s.trim()).filter(Boolean);
+      if (v === '*') perms.__allow_star = true; // admin-cli 语义标记（服务端账户层允许）
+    } else { perms[inp.dataset.dim] = v; }
+  });
+  delete perms.__allow_star;
+  perms.allowed_commands = perms.allowed_commands || [];
+  if (document.querySelector('[data-dim="allowed_commands"]').value.trim() === '*') perms.allowed_commands = ['*'];
+  return perms;
+}
+async function saveFullCustom() {
+  const perms = collectFullCustom();
+  try { await api('PATCH', `/api/accounts/${PERM_ACCT.id}`, {role: null, overrides: perms}); toast('已保存（完全自定义，立即生效）'); pagePerm(); }
+  catch (e) { toast(e.message, true); }
+}
+async function detachTemplate(detach) {
+  if (detach) { await api('PATCH', `/api/accounts/${PERM_ACCT.id}`, {role: null}); toast('已切换为完全自定义'); }
+  else { await api('PATCH', `/api/accounts/${PERM_ACCT.id}`, {role: (await api('GET', `/api/accounts/${PERM_ACCT.id}`)).role || 'readonly', overrides: {}}); toast('已恢复继承（覆盖清空）'); }
+  pagePerm();
+}
+async function addOverride() {
+  const dim = $('#ov-dim').value, raw = $('#ov-val').value.trim();
+  if (!raw) { toast('请输入覆盖值', true); return; }
+  let val;
+  if (dim === 'tools') { const [tk, tv] = raw.split(','); val = {[tk.trim()]: tv.trim() === 'true'}; }
+  else if (dim === 'read_write_level' || dim === 'high_level_action') val = raw;
+  else val = raw.split(',').map(s => s.trim()).filter(Boolean);
+  try {
+    const d = await api('GET', `/api/accounts/${PERM_ACCT.id}`);
+    const ov = d.overrides || {};
+    if (dim === 'tools' && ov.tools) val = {...ov.tools, ...val};
+    ov[dim] = val;
+    await api('PATCH', `/api/accounts/${PERM_ACCT.id}`, {overrides: ov});
+    toast('覆盖项已添加并生效'); pagePerm();
+  } catch (e) { toast(e.message, true); }
+}
+async function delOverride(dim) {
+  try {
+    await api('PATCH', `/api/accounts/${PERM_ACCT.id}`, {remove_overrides: [dim]});
+    toast('覆盖项已删除（该维回退模板基线）'); pagePerm();
+  } catch (e) { toast(e.message, true); }
+}
+async function saveOverrides() { toast('覆盖项已即时保存（逐项生效）'); pagePerm(); }
+async function resetOverrides() {
+  if (!confirm('确认清空全部覆盖项，还原为模板基线？')) return;
+  try { await api('PATCH', `/api/accounts/${PERM_ACCT.id}`, {role: (await api('GET', `/api/accounts/${PERM_ACCT.id}`)).role, overrides: {}}); toast('已还原为模板基线'); pagePerm(); }
+  catch (e) { toast(e.message, true); }
+}
+
+/* ================= P3b 角色模板 ================= */
+async function pageRoles() {
+  const d = await api('GET', '/api/role-templates');
+  CACHE_TEMPLATES = d.templates;
+  const rows = d.templates.map(t => `<div class="trow">
+    <div class="tc" style="width:130px"><b class="mono">${esc(t.name)}</b></div>
+    <div class="tc" style="width:150px;font-size:13px">${esc(t.description || '')}</div>
+    <div class="tc" style="width:70px"><span class="pill ${t.is_builtin ? 'builtin' : 'self'}">${t.is_builtin ? '内置' : '自建'}</span></div>
+    <div class="tc" style="flex:1;font-size:12px;color:var(--ink-3)">${esc(t.summary)}</div>
+    <div class="tc" style="width:90px"><span class="mono">${t.ref_count}</span> 个账户</div>
+    <div class="tc" style="width:200px">
+      <a class="op-link" onclick="dlgEditTemplate(${t.id}, '${esc(t.name)}')">编辑</a>
+      <a class="op-link" onclick="dlgCopyTemplate('${esc(t.name)}')">复制</a>
+      ${t.is_builtin ? '' : `<a class="op-link danger" onclick="deleteTemplate(${t.id}, '${esc(t.name)}')">删除</a>`}
+    </div></div>`).join('');
+  $('#page-root').innerHTML = `
+    <div class="page-head"><div class="page-title">角色模板</div>
+      <button class="btn-primary" onclick="dlgCopyTemplate()">新建(复制…)</button></div>
+    <div class="hintbar">ⓘ 改一处，全局生效：编辑模板后所有继承该角色的账户立即更新权限（含 IP 白名单），无需逐账户操作。</div>
+    <div class="table">
+      <div class="trow head"><div class="tc" style="width:130px">模板名</div><div class="tc" style="width:150px">用途</div><div class="tc" style="width:70px">来源</div><div class="tc" style="flex:1">权限摘要</div><div class="tc" style="width:90px">引用</div><div class="tc" style="width:200px">操作</div></div>
+      ${rows}
+    </div>`;
+}
+async function dlgEditTemplate(id, name) {
+  const all = await api('GET', '/api/role-templates');
+  const t = all.templates.find(x => x.id === id);
+  const p = t.permissions;
+  const tools = Object.entries(p.tools || {}).map(([k, v]) =>
+    `<label class="ck"><input type="checkbox" data-t-tools="${k}" ${v ? 'checked' : ''}> ${k}</label>`).join('');
+  const starNote = JSON.stringify(p.allowed_commands) === '["*"]' ? '<div class="lab-sub">当前命令白名单为「不限」（admin-cli 内部语义）。</div>' : '';
+  dlgOpen(`<h3>编辑模板 ${esc(name)}</h3>
+    <div class="fld"><label>用途描述</label><input id="tp-desc" value="${esc(t.description || '')}"></div>
+    <div class="ck-grid">${tools}</div>
+    <div class="dual">
+      <div class="col"><span class="flab">主机白名单（逗号分隔，空=不限）</span><input class="mono" id="tp-hosts" value="${esc((p.allowed_hosts || []).join(','))}"></div>
+      <div class="col"><span class="flab">IP 白名单（逗号分隔，空=不限）</span><input class="mono" id="tp-ips" value="${esc((p.allowed_ips || []).join(','))}"></div>
+      <div class="col"><span class="flab">路径白名单（空=不限）</span><input class="mono" id="tp-apaths" value="${esc((p.allowed_paths || []).join(','))}"></div>
+      <div class="col"><span class="flab">路径黑名单</span><input class="mono" id="tp-dpaths" value="${esc((p.denied_paths || []).join(','))}"></div>
+      <div class="col"><span class="flab">命令白名单（空=拒一切）</span><input class="mono" id="tp-acmds" value="${esc(JSON.stringify(p.allowed_commands) === '["*"]' ? '*' : (p.allowed_commands || []).join(','))}">${starNote}</div>
+      <div class="col"><span class="flab">命令黑名单</span><input class="mono" id="tp-dcmds" value="${esc((p.denied_commands || []).join(','))}"></div>
+      <div class="col"><span class="flab">读写等级</span><select id="tp-rw"><option value="ro" ${p.read_write_level === 'ro' ? 'selected' : ''}>ro 只读</option><option value="rw" ${p.read_write_level === 'rw' ? 'selected' : ''}>rw 读写</option></select></div>
+      <div class="col"><span class="flab">HIGH 级行为</span><select id="tp-hla"><option value="block" ${p.high_level_action !== 'allow' ? 'selected' : ''}>block 拦截</option><option value="allow" ${p.high_level_action === 'allow' ? 'selected' : ''}>allow 放行</option></select></div>
+    </div>
+    <div class="dlg-err" id="tp-err"></div>
+    <div class="btn-row"><button class="btn-cancel" onclick="dlgClose()">取消</button>
+      <button class="btn-ok" onclick="submitEditTemplate(${id})">保 存</button></div>`);
+}
+async function submitEditTemplate(id) {
+  const cmdRaw = $('#tp-acmds').value.trim();
+  const perms = {
+    tools: {}, allowed_hosts: $('#tp-hosts').value.trim() ? $('#tp-hosts').value.split(',').map(s => s.trim()) : [],
+    allowed_ips: $('#tp-ips').value.trim() ? $('#tp-ips').value.split(',').map(s => s.trim()) : [],
+    allowed_paths: $('#tp-apaths').value.trim() ? $('#tp-apaths').value.split(',').map(s => s.trim()) : [],
+    denied_paths: $('#tp-dpaths').value.trim() ? $('#tp-dpaths').value.split(',').map(s => s.trim()) : [],
+    allowed_commands: cmdRaw === '*' ? ['*'] : (cmdRaw ? cmdRaw.split(',').map(s => s.trim()) : []),
+    denied_commands: $('#tp-dcmds').value.trim() ? $('#tp-dcmds').value.split(',').map(s => s.trim()) : [],
+    read_write_level: $('#tp-rw').value, high_level_action: $('#tp-hla').value,
+  };
+  document.querySelectorAll('[data-t-tools]').forEach(cb => perms.tools[cb.dataset.tTools] = cb.checked);
+  try {
+    const r = await api('PATCH', `/api/role-templates/${id}`, {permissions: perms, description: $('#tp-desc').value});
+    if (!confirm(`保存成功：将影响 ${r.affected_accounts} 个继承账户（已生效）`)) {}
+    dlgClose(); goto('roles');
+  } catch (e) { $('#tp-err').textContent = e.message; }
+}
+function dlgCopyTemplate(from) {
+  const opts = CACHE_TEMPLATES.map(t => `<option value="${esc(t.name)}" ${t.name === from ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
+  dlgOpen(`<h3>新建模板（复制起步）</h3>
+    <div class="fld"><label>新模板名</label><input class="mono" id="cp-name" placeholder="如 stg-dep"></div>
+    <div class="fld"><label>复制自</label><select class="sel" id="cp-from" style="height:36px;width:100%">${opts}</select></div>
+    <div class="fld"><label>用途描述</label><input id="cp-desc" placeholder="可选"></div>
+    <div class="lab-sub">模板必须从现有模板复制起步（防全空白新建）；复制后可再编辑。</div>
+    <div class="dlg-err" id="cp-err"></div>
+    <div class="btn-row"><button class="btn-cancel" onclick="dlgClose()">取消</button>
+      <button class="btn-ok" onclick="submitCopyTemplate()">复 制</button></div>`);
+}
+async function submitCopyTemplate() {
+  try {
+    await api('POST', '/api/role-templates', {name: $('#cp-name').value.trim(),
+      copy_from: $('#cp-from').value, description: $('#cp-desc').value.trim() || undefined});
+    dlgClose(); toast('模板已创建'); goto('roles');
+  } catch (e) { $('#cp-err').textContent = e.message; }
+}
+async function deleteTemplate(id, name) {
+  if (!confirm(`确认删除自建模板「${name}」？`)) return;
+  try { await api('DELETE', `/api/role-templates/${id}`); toast('已删除'); goto('roles'); }
+  catch (e) { toast(e.message, true); }
+}
+
+/* ================= P4 拦截规则 ================= */
+let RULE_FILTER = {level: '', enabled: ''};
+async function pageRules() {
+  const d = await api('GET', '/api/interceptor-rules');
+  let rules = d.rules;
+  if (RULE_FILTER.level) rules = rules.filter(r => r.level === RULE_FILTER.level);
+  if (RULE_FILTER.enabled !== '') rules = rules.filter(r => String(r.enabled) === RULE_FILTER.enabled);
+  const rows = rules.map(r => `<div class="trow">
+    <div class="tc" style="width:360px"><span class="mono" style="font-size:12px">${esc(r.pattern)}</span></div>
+    <div class="tc" style="width:100px"><span class="pill ${r.level === 'CRITICAL' ? 'crit' : 'high'}">${r.level}</span></div>
+    <div class="tc" style="flex:1;font-size:13px">${esc(r.description)}</div>
+    <div class="tc" style="width:70px"><span class="mono">${r.hit_count}</span></div>
+    <div class="tc" style="width:160px">
+      <a class="op-link" onclick="dlgEditRule(${r.id})">编辑</a>
+      <a class="op-link" onclick="toggleRule(${r.id}, ${r.enabled ? 'false' : 'true'})">${r.enabled ? '禁用' : '启用'}</a>
+      <a class="op-link danger" onclick="deleteRule(${r.id})">删除</a></div></div>`).join('');
+  $('#page-root').innerHTML = `
+    <div class="page-head"><div class="page-title">拦截规则</div>
+      <button class="btn-primary" onclick="dlgEditRule()">＋ 新增规则</button></div>
+    <div class="filter-row"><span class="flab">级别:</span>
+      <select class="sel" onchange="RULE_FILTER.level=this.value;pageRules()">
+        <option value="">全部</option><option value="CRITICAL">CRITICAL</option><option value="HIGH">HIGH</option></select>
+      <span class="flab">启用:</span>
+      <select class="sel" onchange="RULE_FILTER.enabled=this.value;pageRules()">
+        <option value="">全部</option><option value="true">启用</option><option value="false">禁用</option></select></div>
+    <div class="table">
+      <div class="trow head"><div class="tc" style="width:360px">pattern 正则</div><div class="tc" style="width:100px">级别</div><div class="tc" style="flex:1">描述</div><div class="tc" style="width:70px">命中</div><div class="tc" style="width:160px">操作</div></div>
+      ${rows || '<div class="trow"><div class="tc" style="color:var(--gray)">无匹配规则</div></div>'}
+    </div>`;
+}
+function dlgEditRule(id) {
+  api('GET', '/api/interceptor-rules').then(all => {
+    const r = id ? all.rules.find(x => x.id === id) : null;
+    dlgOpen(`<h3>${r ? '编辑' : '新增'}规则</h3>
+      <div class="fld"><label>pattern 正则</label><input class="mono" id="ru-pattern" value="${esc(r?.pattern || '')}" placeholder="如 rm\\s+-[rf]{2}"></div>
+      <div class="fld"><label>级别</label><select id="ru-level" style="height:36px">
+        <option value="CRITICAL" ${r?.level === 'CRITICAL' ? 'selected' : ''}>CRITICAL（一律拦截）</option>
+        <option value="HIGH" ${r?.level === 'HIGH' ? 'selected' : ''}>HIGH（按账户策略）</option></select></div>
+      <div class="fld"><label>描述</label><input id="ru-desc" value="${esc(r?.description || '')}"></div>
+      <div class="fld"><label class="ck-inline"><input type="checkbox" id="ru-enabled" ${r && !r.enabled ? '' : 'checked'}> 启用该规则</label></div>
+      <div class="dlg-err" id="ru-err"></div>
+      <div class="btn-row"><button class="btn-cancel" onclick="dlgClose()">取消</button>
+        <button class="btn-ok" onclick="submitRule(${id || 0})">保 存</button></div>`);
+  }).catch(e => toast(e.message, true));
+}
+async function submitRule(id) {
+  const body = {pattern: $('#ru-pattern').value.trim(), level: $('#ru-level').value,
+                description: $('#ru-desc').value.trim(), enabled: $('#ru-enabled').checked};
+  try {
+    if (id) await api('PATCH', `/api/interceptor-rules/${id}`, body);
+    else await api('POST', '/api/interceptor-rules', body);
+    dlgClose(); toast('规则已保存（即时生效）'); pageRules();
+  } catch (e) { $('#ru-err').textContent = e.message; }
+}
+async function toggleRule(id, enabled) {
+  try { await api('PATCH', `/api/interceptor-rules/${id}`, {enabled}); toast(enabled ? '已启用' : '已禁用'); pageRules(); }
+  catch (e) { toast(e.message, true); }
+}
+async function deleteRule(id) {
+  if (!confirm('确认删除该规则？原命中该规则的命令立即不再被它拦。')) return;
+  try { await api('DELETE', `/api/interceptor-rules/${id}`); toast('已删除'); pageRules(); }
+  catch (e) { toast(e.message, true); }
+}
+
+/* ================= P5 审计查询 ================= */
+let AUDIT_PAGE = 0;
+async function pageAudit() {
+  $('#page-root').innerHTML = `
+    <div class="page-head"><div class="page-title">审计查询</div>
+      <div style="display:flex;gap:8px">
+        <button class="btn-outline" onclick="exportCsv()">导出 CSV</button>
+        <button class="btn-danger-o" onclick="dlgPurge()">清理…</button></div></div>
+    <div class="filter-card">
+      <div class="fr1">
+        <span class="flab">账户:</span><input id="au-user" style="width:110px">
+        <span class="flab">来源IP:</span><input class="mono" id="au-ip" style="width:150px">
+        <span class="flab">工具:</span><input id="au-tool" style="width:110px" placeholder="proc_exec">
+        <span class="flab">目标机:</span><input class="mono" id="au-host" style="width:130px">
+        <span class="flab">job_id:</span><input class="mono" id="au-job" style="width:110px">
+      </div>
+      <div class="fr1">
+        <span class="flab">状态:</span>
+        <label class="ck-inline"><input type="checkbox" class="au-st" value="ok" checked> ok</label>
+        <label class="ck-inline"><input type="checkbox" class="au-st" value="denied" checked> denied</label>
+        <label class="ck-inline"><input type="checkbox" class="au-st" value="blocked" checked> blocked</label>
+        <label class="ck-inline"><input type="checkbox" class="au-st" value="error" checked> error</label>
+        <span class="flab" style="margin-left:8px">从</span><input id="au-from" placeholder="2026-12-28T00:00" style="width:150px" class="mono">
+        <span class="flab">至</span><input id="au-to" placeholder="2026-12-28T23:59" style="width:150px" class="mono">
+        <button class="btn-primary" style="height:32px" onclick="AUDIT_PAGE=0;queryAudit()">查 询</button>
+      </div>
+    </div>
+    <div class="table" id="au-table"><div class="trow"><div class="tc" style="color:var(--gray)">请点击查询</div></div></div>`;
+}
+async function queryAudit() {
+  const params = new URLSearchParams();
+  const map = {username: '#au-user', client_ip: '#au-ip', tool: '#au-tool', host: '#au-host', job_id: '#au-job', from: '#au-from', to: '#au-to'};
+  for (const [k, sel] of Object.entries(map)) { const v = $(sel).value.trim(); if (v) params.set(k, v); }
+  const sts = Array.from(document.querySelectorAll('.au-st:checked')).map(c => c.value);
+  if (sts.length && sts.length < 4) params.set('status', sts.join(','));
+  params.set('limit', 50); params.set('offset', AUDIT_PAGE * 50);
+  const d = await api('GET', '/api/audit?' + params.toString());
+  const rows = d.items.map(it => `<div class="audit-row" onclick="this.classList.toggle('open')">
+    <div class="a-main">
+      <div class="tc" style="width:150px"><span class="mono" style="font-size:12px;color:var(--ink-3)">${esc(it.ts?.slice(0, 19))}</span></div>
+      <div class="tc" style="width:100px">${esc(it.username || 'system')}</div>
+      <div class="tc" style="width:130px"><span class="mono" style="font-size:12px">${esc(it.client_ip || '')}</span></div>
+      <div class="tc" style="width:120px"><span class="mono" style="font-size:12px">${esc(it.tool_name)}</span></div>
+      <div class="tc" style="width:130px"><span class="mono" style="font-size:12px">${esc(it.target_host)}</span></div>
+      <div class="tc" style="flex:1"><span class="mono" style="font-size:12px">${esc((it.command_line || '').slice(0, 80))}</span></div>
+      <div class="tc" style="width:90px"><span class="pill ${it.result_status}">${it.result_status}</span></div>
+    </div>
+    <div class="a-exp">
+      <div class="cmd">${esc(it.command_line || '(无命令行)')}</div>
+      ${it.rule_hit ? `<div class="rule">rule_hit: ${esc(it.rule_hit)}</div>` : ''}
+      ${it.error_message ? `<div class="cmd" style="color:var(--ink-2)">error: ${esc(it.error_message)}</div>` : ''}
+      <div class="cmd" style="color:var(--gray-lt)">${it.job_id ? 'job_id=' + esc(it.job_id) + ' · ' : ''}duration=${it.duration_ms ?? '—'}ms</div>
+    </div></div>`).join('');
+  const totalPages = Math.max(1, Math.ceil(d.total / 50));
+  $('#au-table').innerHTML = `
+    <div class="trow head"><div class="tc" style="width:150px">时间(UTC)</div><div class="tc" style="width:100px">账户</div><div class="tc" style="width:130px">来源 IP</div><div class="tc" style="width:120px">工具</div><div class="tc" style="width:130px">目标机</div><div class="tc" style="flex:1">命令行 / 事件</div><div class="tc" style="width:90px">结果</div></div>
+    ${rows || '<div class="trow"><div class="tc" style="color:var(--gray)">无匹配记录</div></div>'}
+    <div class="pager">第 ${AUDIT_PAGE + 1} / ${totalPages} 页 · 共 ${d.total} 条
+      <button class="btn-outline" style="height:28px" ${AUDIT_PAGE <= 0 ? 'disabled' : ''} onclick="AUDIT_PAGE--;queryAudit()">上一页</button>
+      <button class="btn-outline" style="height:28px" ${AUDIT_PAGE + 1 >= totalPages ? 'disabled' : ''} onclick="AUDIT_PAGE++;queryAudit()">下一页</button></div>`;
+}
+function dlgPurge() {
+  dlgOpen(`<h3>清理审计</h3>
+    <div class="fld"><label>删除早于此时间的记录</label><input class="mono" id="pg-before" placeholder="2026-12-21T00:00:00"></div>
+    <div class="fld"><label>确认词（输入 DELETE）</label><input class="mono" id="pg-confirm"></div>
+    <div class="lab-sub">此操作不可撤销，且本身会落一条 admin 清理审计。</div>
+    <div class="dlg-err" id="pg-err"></div>
+    <div class="btn-row"><button class="btn-cancel" onclick="dlgClose()">取消</button>
+      <button class="btn-ok" style="background:var(--red)" onclick="submitPurge()">确认删除</button></div>`);
+}
+async function submitPurge() {
+  try {
+    const r = await api('POST', '/api/audit/purge', {before: $('#pg-before').value.trim(), confirm: $('#pg-confirm').value.trim()});
+    dlgClose(); toast(`已删除 ${r.deleted} 条`); if (PAGE === 'audit') queryAudit();
+  } catch (e) { $('#pg-err').textContent = e.message; }
+}
+async function exportCsv() {
+  // 同过滤参数拉全量（上限 500）导出
+  const params = new URLSearchParams({limit: 500, offset: 0});
+  const d = await api('GET', '/api/audit?' + params.toString());
+  const head = 'id,ts,username,client_ip,tool_name,target_host,job_id,result_status,rule_hit,error_message,duration_ms,command_line';
+  const lines = d.items.map(it => [it.id, it.ts, it.username, it.client_ip, it.tool_name, it.target_host, it.job_id, it.result_status, it.rule_hit, it.error_message, it.duration_ms, it.command_line]
+    .map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+  const blob = new Blob(['\ufeff' + head + '\n' + lines.join('\n')], {type: 'text/csv'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = 'audit.csv'; a.click();
+}
+
+/* ================= 目标机 ================= */
+let TUN_TIMER = null;   // 活动隧道 10s 轮询句柄（离开页签时清除）
+async function pageHosts() {
+  const d = await api('GET', '/api/agents');
+  CACHE_AGENTS = d.agents;
+  const hostnames = d.agents.map(a => a.hostname);
+  const rows = d.agents.map(a => {
+    const caps = Object.entries(a.capabilities || {}).map(([k, v]) =>
+      `<span class="gtag" title="${esc(v.path || '')}${v.version ? ' · ' + esc(v.version) : ''}">${esc(k)}</span>`).join('') || '<span class="st-dim">无</span>';
+    const opsTag = a.ops_config_json
+      ? `<span class="pill self" title="${esc(JSON.stringify(a.ops_config_json))}">运维配置${a.ops_dirty ? ' · 待同步' : ''}</span>` : '';
+    const authTag = a.auth_mode === 'agent-local'
+      ? '<span class="pill self" title="凭据由机器主人签发（adopt 接入）；401 不触发 reauth">agent-local</span>'
+      : '<span class="pill route" title="存量记录（register 协议已删）">legacy</span>';
+    return `<div class="trow">
+      <div class="tc" style="width:140px"><b class="mono">${esc(a.hostname)}</b></div>
+      <div class="tc" style="width:150px;font-size:12px">${esc(a.os || '')}</div>
+      <div class="tc" style="width:90px"><span class="pill ${a.status}">${a.status}</span> ${authTag}</div>
+      <div class="tc" style="width:160px"><span class="mono" style="font-size:11px">${esc((a.last_heartbeat || '').slice(0, 19))}</span></div>
+      <div class="tc" style="flex:1;flex-wrap:wrap;gap:6px">${caps}</div>
+      <div class="tc" style="width:220px;flex-wrap:wrap;gap:2px">
+        <a class="op-link" onclick="pingAgent(${a.id})">测试连接</a>
+        <a class="op-link" onclick="dlgOpsConfig(${a.id}, '${esc(a.hostname)}')">运维配置</a>
+        ${a.status === 'disabled'
+          ? `<a class="op-link" onclick="agentEnable(${a.id}, true)">启用</a>`
+          : `<a class="op-link danger" onclick="agentEnable(${a.id}, false)">禁用</a>`}
+        ${opsTag}
+      </div></div>`;
+  }).join('');
+  $('#page-root').innerHTML = `
+    <div class="page-head"><div class="page-title">目标机</div></div>
+    <div class="hintbar">ⓘ 心跳超 3 周期（默认 90s）自动转 offline；禁用后路由层拒绝派活；运维配置经心跳协商热重载（不重启 agent）；核心安全层（token/路径边界/黑名单/端口）无远程修改面。</div>
+    <div class="table">
+      <div class="trow head"><div class="tc" style="width:140px">主机名</div><div class="tc" style="width:150px">OS</div><div class="tc" style="width:90px">状态</div><div class="tc" style="width:160px">最近心跳(UTC)</div><div class="tc" style="flex:1">能力清单</div><div class="tc" style="width:220px">操作</div></div>
+      ${rows || '<div class="trow"><div class="tc" style="color:var(--gray)">暂无已注册目标机（部署 agent 后自动注册上线）</div></div>'}
+    </div>
+    <div class="edit-card" style="margin-top:8px">
+      <div class="sec-title">▌接入已有 agent（D-v4-3 唯一接入方式：机器已独立运行且创建了纳管方，凭 name + 凭据接入；凭据由机器主人 add-manager 签发）</div>
+      <div class="li-add">
+        <input class="mono" id="adopt-url" placeholder="agent 地址 http://10.0.0.9:9701" style="flex:1.2">
+        <input class="mono" id="adopt-name" placeholder="纳管方名称" style="width:110px">
+        <input class="mono" id="adopt-cred" placeholder="纳管方凭据 mgr_…" style="width:200px" type="password">
+        <input class="mono" id="adopt-host" placeholder="壳侧显示名 hostname" style="width:150px">
+        <button class="btn-primary" style="height:30px;font-size:12px" onclick="adoptAgent()">接入</button>
+      </div>
+      <div class="lab-sub">接入流程：先 GET /ping 连通校验，再经一次真实凭据试调用确认有效，通过后落表（列表 auth_mode 标 agent-local）。rotate 后可用下方更新凭据入口同步新凭据。</div>
+      <div class="li-add" style="margin-top:4px">
+        <input class="mono" id="cred-host" placeholder="hostname（已接入的 agent-local 记录）" style="flex:1">
+        <input class="mono" id="cred-new" placeholder="rotate 后的新凭据" style="width:200px" type="password">
+        <button class="btn-primary" style="height:30px;font-size:12px;background:var(--green)" onclick="updateCred()">更新凭据</button>
+      </div>
+    </div>
+    <div class="page-head" style="margin-top:8px"><div class="page-title" style="font-size:17px">活动隧道</div>
+      <span class="st-dim">壳侧临时端口代理 · 10s 自动刷新</span></div>
+    <div class="table" id="tun-table"><div class="trow"><div class="tc" style="color:var(--gray)">加载中…</div></div></div>`;
+  await refreshTunnels();
+  clearInterval(TUN_TIMER);
+  TUN_TIMER = setInterval(refreshTunnels, 10000);
+}
+async function adoptAgent() {
+  const body = {
+    agent_url: $('#adopt-url').value.trim(),
+    name: $('#adopt-name').value.trim(),
+    cred: $('#adopt-cred').value.trim(),
+    hostname: $('#adopt-host').value.trim(),
+  };
+  if (!body.agent_url || !body.name || !body.cred || !body.hostname) {
+    toast('地址/纳管方名称/凭据/hostname 四项均必填', true); return;
+  }
+  try {
+    const d = await api('POST', '/api/agents/adopt', body);
+    $('#adopt-url').value = $('#adopt-name').value = $('#adopt-cred').value = $('#adopt-host').value = '';
+    toast(d.notice || `接入成功：${d.hostname}（agent-local）`);
+    pageHosts();
+  } catch (e) { toast(e.message, true); }
+}
+async function updateCred() {
+  const hostname = $('#cred-host').value.trim(), new_cred = $('#cred-new').value.trim();
+  if (!hostname || !new_cred) { toast('hostname 与新凭据均必填', true); return; }
+  try {
+    await api('POST', '/api/agents/credential', {hostname, new_cred});
+    $('#cred-host').value = $('#cred-new').value = '';
+    toast('接入凭据已更新，派活即刻可用新凭据');
+  } catch (e) { toast(e.message, true); }
+}
+async function dlgOpsConfig(id, hostname) {
+  const d = await api('GET', `/api/agents/${id}/ops-config`);
+  const cur = d.ops_config_json || {};
+  dlgOpen(`<h3>运维配置 · ${esc(hostname)}</h3>
+    <div class="lab-sub">仅允许运维层三字段（正整数）；经心跳协商下发，agent 热重载不重启进程。保存后 agent 下一次心跳自动应用（页签显示「待同步」直至哈希收敛）。</div>
+    <div class="fld"><label>job_timeout_minutes（作业总超时，分钟）</label>
+      <input class="mono" id="oc-job" value="${esc(cur.job_timeout_minutes ?? '')}" placeholder="当前生效默认 120"></div>
+    <div class="fld"><label>max_concurrent_jobs（并发作业上限）</label>
+      <input class="mono" id="oc-conc" value="${esc(cur.max_concurrent_jobs ?? '')}" placeholder="当前生效默认 3"></div>
+    <div class="fld"><label>heartbeat_interval_s（心跳间隔，秒）</label>
+      <input class="mono" id="oc-hb" value="${esc(cur.heartbeat_interval_s ?? '')}" placeholder="当前生效默认 30"></div>
+    <div class="dlg-err" id="oc-err"></div>
+    <div class="btn-row"><button class="btn-cancel" onclick="dlgClose()">取消</button>
+      <button class="btn-ok" onclick="submitOpsConfig(${id})">保 存</button></div>`);
+}
+async function submitOpsConfig(id) {
+  const body = {};
+  for (const [k, sel] of [['job_timeout_minutes', '#oc-job'],
+                          ['max_concurrent_jobs', '#oc-conc'],
+                          ['heartbeat_interval_s', '#oc-hb']]) {
+    const raw = $(sel).value.trim();
+    if (raw === '') continue;   // 留空 = 不修改该字段（部分更新）
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n <= 0) { $('#oc-err').textContent = `${k} 必须为正整数`; return; }
+    body[k] = n;
+  }
+  if (!Object.keys(body).length) { $('#oc-err').textContent = '至少填写一个字段'; return; }
+  try {
+    await api('POST', `/api/agents/${id}/ops-config`, body);
+    dlgClose(); toast('运维配置已保存，待该 agent 下一次心跳下发生效');
+    pageHosts();
+  } catch (e) { $('#oc-err').textContent = e.message; }
+}
+async function refreshTunnels() {
+  const el = $('#tun-table');
+  if (!el) { clearInterval(TUN_TIMER); return; }   // 已离开目标机页签：停轮询
+  try {
+    const d = await api('GET', '/api/tunnels');
+    const rows = (d.tunnels || []).map(t => {
+      const routeTag = t.route === 'direct'
+        ? '<span class="pill route">direct</span>'
+        : '<span class="pill route-hub">via_hub</span>';
+      const remain = t.remaining_s > 0
+        ? `<span class="mono" style="font-size:12px;color:${t.remaining_s <= 60 ? 'var(--amber)' : 'var(--ink)'}">${t.remaining_s}s</span>`
+        : '<span class="st-dim">—</span>';
+      const lastAct = t.last_active ? `<span class="mono" style="font-size:11px">${esc(String(t.last_active))}</span>` : '<span class="st-dim">—</span>';
+      return `<div class="trow">
+        <div class="tc" style="width:120px"><span class="mono" style="font-size:12px" title="${esc(t.tunnel_id)}">${esc(t.tunnel_id.slice(0, 8))}</span></div>
+        <div class="tc" style="width:110px">${esc(t.owner_account)}</div>
+        <div class="tc" style="width:140px"><b class="mono">${esc(t.agent_name)}</b></div>
+        <div class="tc" style="width:130px"><span class="mono" style="font-size:12px">${esc(t.target_desc)}</span></div>
+        <div class="tc" style="width:100px"><span class="mono" style="font-size:12px">${t.hub_port ?? '—'}</span></div>
+        <div class="tc" style="width:90px">${routeTag}</div>
+        <div class="tc" style="width:90px">${remain}</div>
+        <div class="tc" style="flex:1">${lastAct}</div>
+      </div>`;
+    }).join('');
+    el.innerHTML = `
+      <div class="trow head"><div class="tc" style="width:120px">隧道 ID</div><div class="tc" style="width:110px">归属账户</div><div class="tc" style="width:140px">目标机</div><div class="tc" style="width:130px">目标地址</div><div class="tc" style="width:100px">壳侧端口</div><div class="tc" style="width:90px">路由</div><div class="tc" style="width:90px">剩余</div><div class="tc" style="flex:1">最近活动(UTC)</div></div>
+      ${rows || '<div class="trow"><div class="tc" style="color:var(--gray)">当前无活动隧道（AI 通过 tcp_tunnel 工具创建后在此显示，闲置 30 分钟自动回收）</div></div>'}`;
+  } catch (e) {
+    el.innerHTML = `<div class="trow"><div class="tc" style="color:var(--red);font-size:12px">隧道列表加载失败：${esc(e.message)}</div></div>`;
+  }
+}
+async function pingAgent(id) {
+  try { const r = await api('POST', `/api/agents/${id}/ping`, {});
+    toast(r.ok ? `连接正常：${r.data?.hostname} v${r.data?.version}` : `连接失败：${r.error}`);
+  } catch (e) { toast(e.message, true); }
+}
+async function agentEnable(id, enable) {
+  try { await api('POST', `/api/agents/${id}/${enable ? 'enable' : 'disable'}`, {});
+    toast(enable ? '已启用（等心跳恢复 online）' : '已禁用（立即拒绝派活）'); pageHosts();
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ================= 启动 ================= */
+$('#dlg-mask').addEventListener('click', e => { if (e.target === e.currentTarget) dlgClose(); });
+$('#li-pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+// 初始探测会话（刷新页面保持登录态）
+fetch('/api/accounts', {credentials: 'same-origin'}).then(r => {
+  if (r.ok) showMain(); else showLogin();
+}).catch(() => showLogin());
+</script>
+</body>
+</html>

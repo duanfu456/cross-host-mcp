@@ -1,0 +1,72 @@
+# cross-host-mcp 跨主机 MCP 远程受控执行平台
+
+> **v3.4.0**(2026-12-30)—— 自研权限壳(hub 机)+ 自研目标机 agent 服务(纯标准库,
+> 独立 SQLite 管理面),B 机 WorkBuddy 经唯一 MCP 入口(SSE + HTTP Basic)远程操作
+> 多台目标机上的文件与命令,全程鉴权、权限、拦截、审计四层防线 + agent 侧复核纵深;
+> **D-v4-3 纯被动收养**:agent 零配置装好即待收养,删除整条主动注册协议。
+
+## 这是什么(一句话)
+
+让 WorkBuddy(AI 客户端)安全地远程操作另一台(或多台)机器上的文件与命令:
+每个账户有独立权限边界,高危命令被拦截,每一步操作落审计可追溯;
+agent 是机器主人的独立服务——谁接入、给什么权限、记什么日志,全部 agent 侧说了算。
+
+## 架构(3 行)
+
+1. **壳(hub 机)**:唯一 MCP 入口(`0.0.0.0:18765`,SSE + Basic 三要素鉴权:账号+口令+
+   来源 IP)+ 管理页(`127.0.0.1:18766`,仅本机)——鉴权→权限→拦截→审计四层防线;
+2. **agent(每台目标机)**:纯标准库 HTTP 服务(`:9701`,防火墙仅限 hub 源可达),
+   **零配置启动即监听等待收养(adopt)**——纳管方凭据/权限/限额/日志策略存本地
+   agent.db,收壳派活后**独立复核**再 subprocess 执行,心跳按纳管方独立上报;
+3. **AI 客户端(B 机 WorkBuddy)**:`mcp.json` 一条 SSE 条目接入,tools/list 只见
+   该账户被授权的工具(hosts/fs_*/proc_*/http_fetch/tcp_tunnel/tools/help)。
+
+```
+B 机 WorkBuddy ──(SSE+Basic, 18765)──► 壳(hub 机)──(HTTP+Bearer, 9701)──► agent(目标机)
+                                            ▲ adopt(地址+纳管方凭据,唯一接入)
+```
+
+## 快速开始(5 步)
+
+1. **hub 机装壳**:`pip install -r requirements.txt` → `python server.py`,
+   首启默认凭据 admin / Admin@123(★ 登录后立即在侧栏「改密」修改);
+2. **目标机装 agent**:拷 `agent/`(agent.py+app/ 或 agent.pyz)到目标机,
+   `python agent.py add-manager <名称> --role full` 生成纳管方凭据(打印一次,
+   agent.db 仅存哈希),`python agent.py` 启动——零配置直接监听 9701 等待收养;
+3. **放行防火墙**:hub 机放 18765(仅 hub=B 摆放时免);目标机放 9701 限 hub 源 IP;
+4. **壳侧收养**:管理页「接入已有 agent」填 agent 地址 + 纳管方名称 + 凭据 +
+   hostname → 接入,连通与凭据即时校验,heartbeat 上线;
+5. **B 机接入**:`~/.workbuddy/mcp.json` 加 SSE 条目(SSE+query 凭据主路径),重启
+   WorkBuddy,调 `help` / `tools` / `hosts` 验证。
+
+详细步骤:管理端看 **[docs/README-hub.md](docs/README-hub.md)**,
+B 机接入看 **[docs/README-client.md](docs/README-client.md)**。
+
+## 10 个工具速览
+
+`help`(自助文档,任何账户可调)/ `hosts`(目标机与能力清单,含工具描述)/
+`tools`(查询某机工具清单:name/desc/version/timeout——D-v4-3 新增)/
+`fs_list`(列目录)/ `file_read`(读文件,≤1MB)/ `file_write`(写文件,需 rw)/
+`proc_exec`(同步执行 ≤120s)/ `proc_start`+`proc_status`(异步作业:启动→增量日志
+轮询→终态/取消)/ `http_fetch`(目标机本机 HTTP)/ `tcp_tunnel`(动态反向隧道)。
+
+## 文档导航
+
+| 文档 | 内容 | 给谁看 |
+|---|---|---|
+| [docs/README-hub.md](docs/README-hub.md) | hub 部署、防火墙、agent 收养、管理页页签、FAQ、回滚 | hub 机管理员 |
+| [docs/README-client.md](docs/README-client.md) | mcp.json 三种接入、工具速查、调用示例全流程、错误码速查、FAQ | B 机使用者 |
+| [VERIFICATION.md](VERIFICATION.md) | 验证报告:历轮断言矩阵与攻击式验证结论 | 验收方 |
+| [docs/spec/](docs/spec/) | 规格全文:proposal / design(含全部决策)/ tasks / capability specs | 想了解设计与边界的人 |
+
+## 当前版本
+
+**v3.4.0**(2026-12-30,D-v4-3 纯被动收养):删除整条主动注册协议——agent 零配置
+装好即待收养,唯一接入 = 壳侧 adopt(地址+纳管方凭据);新增 **tools 声明与三层披露**
+(声明 > 探测 > 披露过滤,壳侧 tools 工具 + proc_exec 枚举放开 + hosts 带工具描述);
+**每用户 config**(凭据/角色模板 readonly|ops|full/权限五维/limits 限额/日志策略
+all|fail-only/权限回显 show+export+import);**审计溯源**(来源 IP/request_id/
+stdout_digest/按纳管方查询/90 天留存);壳重启凭据恢复(token_enc)。
+历轮:v4.2 拆分 app/ 包+zipapp 分发 → v4.1 主权化(agent.db/managers+分权分域+
+多壳心跳) → v3.12 韧性+config 分层 → v3.11 tcp_tunnel → v3.9 http_fetch →
+v3.8 help → v3.7 角色模板 → v3.1 权限三要素。
