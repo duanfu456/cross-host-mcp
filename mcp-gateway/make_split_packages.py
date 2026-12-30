@@ -23,8 +23,8 @@ OUT = os.path.dirname(BASE)
 STAMP = date.today().strftime("%Y%m%d")
 VER = "v3.4.0"
 
-SPEC = os.path.join(os.path.dirname(BASE), ".devforge", "spec", "changes",
-                    "cross-host-mcp")
+SPEC = os.path.join(os.path.dirname(BASE), ".devforge", "spec", "archive",
+                    "2026-12-30-cross-host-mcp-full")
 
 AGENT_EXE = os.path.join(BASE, "dist", "agent.exe")
 

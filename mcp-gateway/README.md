@@ -56,8 +56,38 @@ B 机接入看 **[docs/README-client.md](docs/README-client.md)**。
 |---|---|---|
 | [docs/README-hub.md](docs/README-hub.md) | hub 部署、防火墙、agent 收养、管理页页签、FAQ、回滚 | hub 机管理员 |
 | [docs/README-client.md](docs/README-client.md) | mcp.json 三种接入、工具速查、调用示例全流程、错误码速查、FAQ | B 机使用者 |
-| [VERIFICATION.md](VERIFICATION.md) | 验证报告:历轮断言矩阵与攻击式验证结论 | 验收方 |
+| [docs/VERIFICATION.md](docs/VERIFICATION.md) | 验证报告:历轮断言矩阵与攻击式验证结论(v3.1.1 时点) | 验收方 |
 | [docs/spec/](docs/spec/) | 规格全文:proposal / design(含全部决策)/ tasks / capability specs | 想了解设计与边界的人 |
+
+## 目录结构(速览)
+
+```
+mcp-gateway/
+├── server.py            壳入口(MCP 18765 + 管理页 18766,双端口同 app)
+├── scheduler.py         壳核心:心跳/派活路由/凭据恢复(token_enc)
+├── admin_api.py         管理页 REST API(账户/权限/拦截器/审计/adopt)
+├── tools.py             10 个 MCP 工具实现
+├── permissions.py       账户权限与工具开关
+├── interceptor.py       高危命令拦截器(壳层)
+├── auth.py / db.py / config.py / tunnels.py
+├── run_matrix.py        测试总驱动(e2e/agent_live/perm/inter/auth 5 套件)
+├── make_split_packages.py   发布打包(三包:hub/agent-win/agent-linux)
+├── prepackage_check.py  交付前全量检查
+├── spawn_all.py / start_for_user.py / start_hub.pyw / hub_manager.pyw
+│                        本机便捷启动(带 GUI)
+├── start-agent.bat / stop-hub.bat   一键启停
+├── agent/               目标机 agent(独立可分发)
+│   ├── agent.py         85 行兼容 shim(入口)
+│   ├── agent.pyz        zipapp 分发版(build_pyz.py 生成)
+│   ├── app/             十模块实现(conf/store/cred/audit/policy/runner/uplink/api/cli…)
+│   ├── build_pyz.py / build_exe.py  构建脚本
+│   └── config.json / agent.db       运行配置与本机管理面库(运行态,不入库)
+├── tests/               七套件测试(566 断言,入口 run_matrix.py + 各 test_*.py)
+├── docs/                README-hub / README-client / VERIFICATION / spec 全文
+├── web/index.html       管理页前端
+├── _archive/            历史调试存档(不随 git,不打包)
+└── dist/agent.exe       PyInstaller 产物(build_exe.py 生成,不入库)
+```
 
 ## 当前版本
 
