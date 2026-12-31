@@ -39,7 +39,10 @@ def adb_init():
           hub_url TEXT,
           enabled INTEGER DEFAULT 1,
           created_at TEXT,
-          last_seen TEXT);
+          last_seen TEXT,
+          template_source TEXT);
+        CREATE TABLE IF NOT EXISTS _users_migrate(
+          done TEXT);
         CREATE TABLE IF NOT EXISTS audit(
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           ts TEXT,
@@ -55,6 +58,10 @@ def adb_init():
                          ("stdout_digest", "TEXT")):
             if col not in cols:
                 _ADB_CONN.execute(f"ALTER TABLE audit ADD COLUMN {col} {ddl}")
+        # D-v4-4：managers.template_source（模板来源文件名，null=CLI 随机）
+        mcols = {r[1] for r in _ADB_CONN.execute("PRAGMA table_info(managers)")}
+        if "template_source" not in mcols:
+            _ADB_CONN.execute("ALTER TABLE managers ADD COLUMN template_source TEXT")
         _ADB_CONN.commit()
 
 

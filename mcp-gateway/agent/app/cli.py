@@ -14,11 +14,13 @@ import urllib.parse
 from http.server import ThreadingHTTPServer
 
 from . import AGENT_VERSION
-from .api import AgentHandler
+from .api import AgentHandler, mgr_manager_add
 from .audit import log_execution
 from .conf import (JOBS_DIR, LOGS_DIR, CONFIG_PATH, get_config, load_config,
                    load_config_quiet, bootstrap_cred_ttl_guard,
-                   generate_default_config, _persist_config)
+                   generate_default_config, _persist_config, _python_exe,
+                   ensure_users_dir, list_user_templates,
+                   find_user_template, save_user_template, USERS_DIR)
 from .cred import cache_manager_credential
 from .policy import _validate_ops_value
 from .runner import (detect_capabilities, recover_jobs_on_startup,
@@ -144,6 +146,79 @@ def _cli_init(argv):
     print("     下一步: python agent.py add-manager <名称> --role full 生成接入凭据")
 
 
+
+def _cli_user(argv):
+    """user 子命令组（D-v4-4）：users/ 用户模板管理。
+    list / show <file> / add <file> [--template <t>|--k <k>] / remove <file>
+    `_` 前缀内置模板不可删；hub 接入时按「文件名+k」完全对应匹配。"""
+    ensure_users_dir()
+    if not argv or argv[0] == "list":
+        rows = list_user_templates()
+        print(f"用户模板（{USERS_DIR}）: {len(rows)} 项")
+        for r in rows:
+            print(f"  {r['file']:<18} k={'✓' if r['k_set'] else '—'}  {r['desc']}")
+        print("接入口径: hub 管理页填「文件名(含后缀) + 该文件内 k」完全对应即接入")
+        return
+    cmd = argv[0]
+    name = argv[1] if len(argv) > 1 else ""
+    if cmd == "show" and name:
+        tpl = find_user_template(name)
+        if tpl is None:
+            print(f"[FATAL] 模板不存在: {name}")
+            sys.exit(1)
+        print(json.dumps(tpl, ensure_ascii=False, indent=2))
+        return
+    if cmd == "add" and name:
+        if not name.endswith(".json") or "/" in name or "\\" in name or ".." in name:
+            print("[FATAL] 文件名必须为 <name>.json（不含路径）")
+            sys.exit(1)
+        if find_user_template(name) is not None and "--force" not in argv:
+            print(f"[FATAL] 模板已存在: {name}（--force 覆写）")
+            sys.exit(1)
+        tpl_file = _arg_value(argv, "--template")
+        if tpl_file:
+            base = find_user_template(tpl_file)
+            if base is None:
+                print(f"[FATAL] 参照模板不存在: {tpl_file}")
+                sys.exit(1)
+            tpl = dict(base)
+            tpl["name"] = name[:-5]
+        else:
+            tpl = {"name": name[:-5], "desc": "",
+                   "permissions": {"tools": {}, "paths_allow": [], "paths_deny": [],
+                                    "cmd_deny": [], "rw_level": "rw"},
+                   "k": None}
+        k = _arg_value(argv, "--k")
+        if k is not None:
+            tpl["k"] = k
+        save_user_template(name, tpl)
+        print(f"[OK] 模板已写入: users/{name}")
+        print(f"     k={'已配置（固定凭据）' if tpl.get('k') else '未配置（add-manager 随机模式）'}")
+        print("     hub 接入口径: 文件名 + k 完全对应")
+        return
+    if cmd == "remove" and name:
+        if name.startswith("_"):
+            print("[FATAL] 内置模板不可删除")
+            sys.exit(1)
+        f = USERS_DIR / name
+        if not f.exists():
+            print(f"[FATAL] 模板不存在: {name}")
+            sys.exit(1)
+        os.remove(f)
+        print(f"[OK] 已删除: users/{name}")
+        return
+    print("用法: python agent.py user [list | show <file> | add <file> ... | remove <file>]")
+    sys.exit(2)
+
+
+def _arg_value(argv, flag):
+    if flag in argv:
+        i = argv.index(flag)
+        if i + 1 < len(argv):
+            return argv[i + 1]
+    return None
+
+
 def main():
     # v4 CLI 子命令分派（spec R2）：python agent.py add-manager <name>
     if len(sys.argv) > 1 and sys.argv[1] == "add-manager":
@@ -154,7 +229,7 @@ def main():
         print(f"cross-host-mcp agent v{AGENT_VERSION}（纯标准库）")
         return
     if len(sys.argv) > 1 and sys.argv[1] == "--help":
-        print("用法: python agent.py [add-manager <name> | init | --version | --help]")
+        print("用法: python agent.py [add-manager <name> | user <cmd> | init | --version | --help]")
         print("  add-manager <name> [--role readonly|ops|full] [--hub-url <url>]")
         print("                    生成纳管方凭据（打印一次）")
         print("  init              首次配置引导（无 config 时服务启动也会自动进入；"
@@ -164,20 +239,46 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "init":
         _cli_init(sys.argv[2:])
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "user":
+        _cli_user(sys.argv[2:])
+        return
     print(f"cross-host-mcp agent v{AGENT_VERSION}（纯标准库）")
     load_config()
     cfg = get_config()
     JOBS_DIR.mkdir(exist_ok=True)
     LOGS_DIR.mkdir(exist_ok=True)
     adb_init()
+    # D-v4-4：users/ 用户模板播种（幂等：内置模板文件存在即跳过）
+    ensure_users_dir()
     # D-v4-3 R1（纯被动收养）：无注册出站——启动即监听等收养。
-    # 纳管方为空时打印指引（add-manager / 壳 adopt），不报错不退出。
+    # 纳管方为空时按 users/ 模板批量播种用户组（k 非空=固定凭据直接落哈希；
+    # k null=随机生成打印一次），不再只提示手工 add-manager。
     n_mgr = len(adb_q("SELECT name FROM managers"))
     if n_mgr == 0:
-        print("[SETUP] 无纳管方（等待收养模式）。创建首个纳管方："
-              "python agent.py add-manager <name> --role ops"
-              "（或 config.json 配 bootstrap_cred 后调 POST /manager/add）；"
-              "壳侧凭凭据 adopt 接入后即可派活")
+        from .api import mgr_manager_add
+        seeded = []
+        for tpl in list_user_templates():
+            fname = tpl["file"]
+            data = find_user_template(fname)
+            if not data:
+                continue
+            perms = data.get("permissions") or None
+            k = data.get("k")
+            okc, cred, err = mgr_manager_add(
+                data.get("name") or fname[:-5], perms,
+                fixed_cred=k if k else None,
+                template_source=fname)
+            if okc:
+                seeded.append((fname, cred if not k else f"(模板k:{k[:4]}…)"))
+        if seeded:
+            print(f"[SETUP] 已按用户模板播种 {len(seeded)} 个纳管方：")
+            for fname, cred in seeded:
+                print(f"    {fname:<18} 凭据: {cred}")
+            print("    （固定 k 组凭据=模板内 k；随机组凭据请立即保存，仅显示一次）")
+        else:
+            print("[SETUP] 无纳管方（等待收养模式）。创建首个纳管方："
+                  "python agent.py add-manager <name> --role ops"
+                  "（或 python agent.py user add <name>.json 先建模板）")
     recover_jobs_on_startup()
     caps = detect_capabilities()
     print(f"[i] 能力清单: {', '.join(sorted(caps.keys())) or '（无可用解释器）'}")

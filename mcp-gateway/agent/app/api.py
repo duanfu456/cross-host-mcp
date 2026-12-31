@@ -16,7 +16,8 @@ from pathlib import Path
 
 from . import AGENT_VERSION
 from .audit import audit_record, log_execution
-from .conf import JOBS_DIR, LOGS_DIR, get_config, _persist_config
+from .conf import (JOBS_DIR, LOGS_DIR, get_config, _persist_config,
+                   find_user_template)
 from .conf import consume_bootstrap_cred, ops_config_values
 from .cred import (hash_credential, new_manager_credential, verify_credential,
                    get_manager_credential, cache_manager_credential)
@@ -123,8 +124,12 @@ def validate_mgr_permissions(perms):
     return None
 
 
-def mgr_manager_add(name, permissions=None, hub_url=None):
-    """/manager/add 核心：生成随机凭据、哈希落库。返回 (ok, cred|None, err)。"""
+def mgr_manager_add(name, permissions=None, hub_url=None, fixed_cred=None,
+                    template_source=None):
+    """/manager/add 核心：生成随机凭据、哈希落库。返回 (ok, cred|None, err)。
+
+    D-v4-4：fixed_cred 非空时用该凭据（users/ 模板 k——预置凭据模式）；
+    template_source 记录模板来源文件名（null=CLI 随机）。"""
     if not name or not str(name).strip() or len(str(name)) > 64:
         return False, None, "name 必填（≤64 字符）"
     if adb_q("SELECT name FROM managers WHERE name=?", (name,)):
@@ -133,12 +138,13 @@ def mgr_manager_add(name, permissions=None, hub_url=None):
         verr = validate_mgr_permissions(permissions)
         if verr:
             return False, None, verr
-    cred = new_manager_credential()
+    cred = fixed_cred or new_manager_credential()
     okc = adb_ex("INSERT INTO managers(name, cred_hash, permissions, hub_url, enabled,"
-                 " created_at, last_seen) VALUES(?,?,?,?,1,?,NULL)",
+                 " created_at, last_seen, template_source) VALUES(?,?,?,?,1,?,NULL,?)",
                  (name, hash_credential(cred),
                   json.dumps(permissions, ensure_ascii=False) if permissions else None,
-                  hub_url or "", time.strftime("%Y-%m-%dT%H:%M:%S")))
+                  hub_url or "", time.strftime("%Y-%m-%dT%H:%M:%S"),
+                  template_source))
     if not okc:
         return False, None, "agent.db 写入失败"
     return True, cred, None
@@ -885,6 +891,21 @@ class AgentHandler(BaseHTTPRequestHandler):
         #   root（__bootstrap__ 或 default 首纳管方）→ 全量视图（机器主人身份）
         #   其它纳管方 → 仅自身数据（audit 强制 manager_name=自身）
         is_root = operator in ("__bootstrap__", "default")
+        if op == "whoami":
+            # D-v4-4：hub adopt 双校验数据源——当前凭据对应的组身份
+            # （template_source=模板文件名含后缀；k=模板内 k 明文）
+            rows = adb_q("SELECT name, template_source FROM managers WHERE name=?",
+                         (operator,))
+            row = rows[0] if rows else None
+            src = row["template_source"] if row else None
+            k = None
+            if src:
+                tpl = find_user_template(src)
+                if tpl:
+                    k = tpl.get("k")
+            return self._send_json(200, {
+                "name": operator, "template_source": src, "k": k})
+
         if op == "list":
             if not is_root:
                 rows = adb_q("SELECT name, enabled, hub_url, permissions, last_seen,"

@@ -28,6 +28,7 @@ def locate_base_dir():
 
 BASE_DIR = locate_base_dir()
 CONFIG_PATH = BASE_DIR / "config.json"
+USERS_DIR = BASE_DIR / "users"  # D-v4-4：用户模板目录（每模板一个 json）
 JOBS_DIR = BASE_DIR / "jobs"
 LOGS_DIR = BASE_DIR / "logs"
 EXEC_LOG = LOGS_DIR / "executions.log"
@@ -171,6 +172,101 @@ def _init_config_interactive():
     print(f"[OK] 已生成: 端口={port} 红线={boundary or '不限'} "
           f"黑名单={len(blacklist)} 条 留存={retention} 天 "
           f"工具={len(tools)} 个 python={py}")
+
+
+# ---- D-v4-4：用户模板体系（users/ 目录）----
+
+_BUILTIN_TEMPLATES = {
+    "_admin.json": {
+        "name": "_admin",
+        "desc": "首纳管方/root（全权；机器主人自用）",
+        "permissions": {"tools": {"exec": True, "fs_read": True, "fs_list": True,
+                                   "fs_write": True, "job": True, "fetch": True,
+                                   "tunnel": True},
+                          "paths_allow": [], "paths_deny": [], "cmd_deny": [],
+                          "rw_level": "rw"},
+        "k": None,
+    },
+    "ops.json": {
+        "name": "ops",
+        "desc": "运维组：可执行/可读/作业，禁写",
+        "permissions": {"tools": {"exec": True, "fs_read": True, "fs_list": True,
+                                   "fs_write": False, "job": True, "fetch": False,
+                                   "tunnel": False},
+                          "paths_allow": [], "paths_deny": [], "cmd_deny": [],
+                          "rw_level": "rw"},
+        "k": None,
+    },
+    "readonly.json": {
+        "name": "readonly",
+        "desc": "只读组：仅列目录/读文件",
+        "permissions": {"tools": {"exec": False, "fs_read": True, "fs_list": True,
+                                   "fs_write": False, "job": False, "fetch": False,
+                                   "tunnel": False},
+                          "paths_allow": [], "paths_deny": [], "cmd_deny": [],
+                          "rw_level": "ro"},
+        "k": None,
+    },
+    "guest.json": {
+        "name": "guest",
+        "desc": "访客组：仅列目录（自定义示例，按需改）",
+        "permissions": {"tools": {"exec": False, "fs_read": False, "fs_list": True,
+                                   "fs_write": False, "job": False, "fetch": False,
+                                   "tunnel": False},
+                          "paths_allow": [], "paths_deny": [], "cmd_deny": [],
+                          "rw_level": "ro"},
+        "k": None,
+    },
+}
+
+
+def ensure_users_dir():
+    """users/ 目录存在性+内置模板播种（幂等：已有同名文件跳过不覆盖）。"""
+    USERS_DIR.mkdir(exist_ok=True)
+    for fname, tpl in _BUILTIN_TEMPLATES.items():
+        f = USERS_DIR / fname
+        if not f.exists():
+            f.write_text(json.dumps(tpl, ensure_ascii=False, indent=2),
+                         encoding="utf-8")
+
+
+def list_user_templates():
+    """扫描 users/ 全部模板。返回 [{file, name, desc, k_set, permissions}]。"""
+    ensure_users_dir()
+    out = []
+    for f in sorted(USERS_DIR.glob("*.json")):
+        try:
+            data = json.loads(f.read_text(encoding="utf-8-sig"))
+        except ValueError:
+            continue
+        out.append({"file": f.name,
+                    "name": data.get("name") or f.stem,
+                    "desc": data.get("desc") or "",
+                    "k_set": bool(data.get("k")),
+                    "permissions": data.get("permissions") or {}})
+    return out
+
+
+def find_user_template(fname):
+    """按文件名（含后缀）精确取模板。返回 dict 或 None。"""
+    if not fname or "/" in fname or "\\" in fname or ".." in fname:
+        return None  # 路径穿越防御
+    f = USERS_DIR / fname
+    if not f.exists() or f.suffix != ".json":
+        return None
+    try:
+        return json.loads(f.read_text(encoding="utf-8-sig"))
+    except ValueError:
+        return None
+
+
+def save_user_template(fname, tpl):
+    """写模板文件（原子写回；`_` 前缀内置不可覆盖由调用方校验）。"""
+    USERS_DIR.mkdir(exist_ok=True)
+    tmp = USERS_DIR / (fname + ".tmp")
+    tmp.write_text(json.dumps(tpl, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, USERS_DIR / fname)
+
 
 def load_config():
     global CFG
