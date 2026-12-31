@@ -64,8 +64,16 @@ _DEFAULT_CONFIG = {
 }
 
 
-def generate_default_config(path_boundary=None, command_blacklist=None):
-    """init 引导生成缺省 config（真实探测 python 路径+desc；D-v4-3-SEC-UX）。"""
+def generate_default_config(path_boundary=None, command_blacklist=None,
+                            auto_detect=False):
+    """init 引导生成缺省 config。
+
+    auto_detect=False：仅探测 python 路径写 tools.python（轻量，v3.4.0 行为）。
+    auto_detect=True（D-v4-4 init 联动）：runner.detect_capabilities 全量
+    探测内置工具（pwsh/powershell/cmd/python/python3/bash/git/node/npm/curl
+    ——shutil.which 存在性+版本），全部写入 config.tools（声明形态，含真实
+    path/desc/version）——声明优先原则下探测值即生效值，后续用户可手改。
+    """
     cfg = dict(_DEFAULT_CONFIG)
     if path_boundary:
         cfg["path_boundary"] = path_boundary
@@ -77,6 +85,20 @@ def generate_default_config(path_boundary=None, command_blacklist=None):
             "path": py_exe,
             "desc": "Python 解释器（init 自动探测）",
         }}
+    if auto_detect:
+        from .runner import detect_capabilities
+        caps = detect_capabilities()
+        tools = {}
+        for name, entry in caps.items():
+            if name in ("tcp_tunnel", "http_fetch"):
+                continue  # 内置能力面标记，非工具文件
+            if not entry.get("path"):
+                continue
+            tools[name] = {"path": entry["path"]}
+            if entry.get("desc"):
+                tools[name]["desc"] = entry["desc"]
+        if tools:
+            cfg["tools"] = tools
     return cfg
 
 
@@ -111,16 +133,44 @@ def _init_config_interactive():
         retention = max(1, int(retention))
     except ValueError:
         retention = 90
+    # ⑤ 自动发现工具（D-v4-4：探测内置工具清单→展示→默认全部写入）
+    from .runner import detect_capabilities
+    caps = detect_capabilities()
+    tool_names = sorted(n for n in caps if n not in ("tcp_tunnel", "http_fetch"))
+    print("⑤ 自动发现工具（扫描 PATH 与常见解释器）:")
+    for i, n in enumerate(tool_names, 1):
+        e = caps[n]
+        print(f"    {i:>2}. {n:<10} {e.get('path', '')}  {e.get('version', '')[:30]}")
+    if not tool_names:
+        print("    （未发现可用工具——后续可在 config.json tools 段手动声明）")
+    keep = _ask("    写入 config.tools（回车=全部，输入要保留的编号如 1,3,5）",
+                ",".join(str(i) for i in range(1, len(tool_names) + 1)))
+    picked = set()
+    for part in keep.replace("，", ",").split(","):
+        part = part.strip()
+        if part.isdigit() and 1 <= int(part) <= len(tool_names):
+            picked.add(tool_names[int(part) - 1])
     cfg = generate_default_config(path_boundary=boundary,
                                   command_blacklist=blacklist)
     cfg["listen_port"] = port
     cfg["audit_retention_days"] = retention
+    tools = {}
+    for n in picked:
+        e = caps[n]
+        tools[n] = {"path": e.get("path", "")}
+        if e.get("desc"):
+            tools[n]["desc"] = e["desc"]
+    py_exe = _python_exe()
+    if "python" not in tools and py_exe:
+        tools["python"] = {"path": py_exe, "desc": "Python 解释器（init 自动探测）"}
+    cfg["tools"] = tools
     global CFG
     CFG = cfg
     _persist_config()
-    py = (cfg.get("tools") or {}).get("python", {}).get("path", "（未探测到）")
+    py = tools.get("python", {}).get("path", "（未探测到）")
     print(f"[OK] 已生成: 端口={port} 红线={boundary or '不限'} "
-          f"黑名单={len(blacklist)} 条 留存={retention} 天 python={py}")
+          f"黑名单={len(blacklist)} 条 留存={retention} 天 "
+          f"工具={len(tools)} 个 python={py}")
 
 def load_config():
     global CFG

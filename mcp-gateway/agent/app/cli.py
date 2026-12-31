@@ -127,15 +127,20 @@ def _cli_init(argv):
         sys.exit(1)
     boundary = [p.strip() for p in str(boundary_raw).split(",") if p.strip()]
     blacklist = [b.strip() for b in str(blacklist_raw).split(",") if b.strip()]
+    auto_detect = "--auto-detect" in argv
     cfg = generate_default_config(path_boundary=boundary,
-                                  command_blacklist=blacklist)
+                                  command_blacklist=blacklist,
+                                  auto_detect=auto_detect)
     cfg["listen_port"] = port
     cfg["audit_retention_days"] = retention
     _persist_config(cfg)  # 显式传 cfg（cli 与 conf 全局命名空间隔离）
     py = (cfg.get("tools") or {}).get("python", {}).get("path", "（未探测到）")
+    n_tools = len(cfg.get("tools") or {})
     print(f"[OK] config.json 已生成: {CONFIG_PATH}")
     print(f"     端口={port} 红线={boundary or '不限'} 黑名单={len(blacklist)} 条 "
           f"留存={retention} 天 python={py}")
+    if auto_detect:
+        print(f"     自动发现工具: {n_tools} 个已写入 config.tools")
     print("     下一步: python agent.py add-manager <名称> --role full 生成接入凭据")
 
 
