@@ -132,6 +132,21 @@ def _bad_json():
 def register_routes(app, agent_client):
     from fastapi import Request
 
+    # ===== DNS rebinding 防护（D-v4-3-SEC 批次四 P2）：Host 校验 =====
+    # 管理页实例绑定 127.0.0.1，但浏览器发起的 rebinding 攻击可把恶意域
+    # 解析到 127.0.0.1 后以该域为 Host 访问——SameSite=Strict 挡不住
+    # same-origin 请求。仅放行 Host 为 localhost/127.0.0.1（含端口形态）。
+    _ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
+
+    @app.middleware("http")
+    async def _host_allowlist(request: Request, call_next):
+        host_hdr = (request.headers.get("host") or "").split(":")[0].strip().lower()
+        if host_hdr not in _ALLOWED_HOSTS:
+            from fastapi.responses import JSONResponse
+            return JSONResponse({"error": "Host 不在白名单（仅 localhost/127.0.0.1）"},
+                                status_code=421)
+        return await call_next(request)
+
     # ===== 登录 =====
 
     @app.post("/api/login")
@@ -291,6 +306,8 @@ def register_routes(app, agent_client):
             return _err(404, "账户不存在")
         perms = json.loads(r["permissions_json"] or "{}")
         role = perms.get("role")
+        # D-v4-3-SEC 批次四（P2-8）：role 指向已删除模板时 tpl_row 为 None——
+        # 此前直接下标访问抛 TypeError → 500；降级为 template=None 不阻断详情。
         tpl_row = db.q1("SELECT * FROM role_templates WHERE name=?", (role,)) if role else None
         tpl_perms = json.loads(tpl_row["permissions_json"]) if tpl_row else None
         overrides = {k: v for k, v in perms.items() if k in OVERRIDE_KEYS}

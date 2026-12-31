@@ -15,6 +15,7 @@ tools.py — 壳工具面 6+1 实现与 MCP 映射（cross-host-mcp 壳）
 由 agent 侧作业上限兜底（D-v3-4 作业事实在 agent 侧））。
 """
 
+import asyncio
 import base64
 import ipaddress
 import json
@@ -519,7 +520,9 @@ async def _tool_http_fetch(args, perms, username, client_ip, agent_client):
     timeout_s = max(1, min(timeout_s, 60))
 
     # ⑤ URL 准入（壳侧前置快速失败；审计归因壳侧 url-policy）
-    reason = check_url_policy(url)
+    # D-v4-3-SEC 批次四（P2 性能）：getaddrinfo 是阻塞调用，此前直接跑在
+    # async 事件循环内——慢 DNS 可拖住整个壳 5-30s。移入线程池执行。
+    reason = await asyncio.to_thread(check_url_policy, url)
     if reason:
         raise ToolError("PERMISSION_DENIED", f"URL 准入拒绝: {reason}", "denied",
                         rule="url-policy")
@@ -690,6 +693,8 @@ async def _tool_tcp_tunnel(args, perms, username, client_ip, agent_client):
         raise ToolError("EXEC_ERROR", quota_err, "error")
 
     # ⑥ 路由决策（准入全通过后执行；不可达不构成拒绝理由）
+    # D-v4-3-SEC 批次四（P2 性能）：auto 路由的 _probe_target 是 2s 阻塞
+    # connect——移入线程池（事件循环不被拖住）。
     ttl_s = args.get("ttl_s")
     if ttl_s is None:
         ttl_s = int(config.get("tunnel_ttl_s", 1800))
@@ -697,7 +702,8 @@ async def _tool_tcp_tunnel(args, perms, username, client_ip, agent_client):
         ttl_s = max(1, min(int(ttl_s), 86400))
     except (TypeError, ValueError):
         ttl_s = int(config.get("tunnel_ttl_s", 1800))
-    route, direct_url = _tunnel_route_decide(host, port, agent)
+    route, direct_url = await asyncio.to_thread(
+        _tunnel_route_decide, host, port, agent)
 
     if route == "direct":
         # direct：壳零中转零隧道实体，不建隧道不占限额，agent 未被调用

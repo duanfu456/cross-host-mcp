@@ -16,7 +16,7 @@ from . import AGENT_VERSION
 from .api import AgentHandler
 from .audit import log_execution
 from .conf import (JOBS_DIR, LOGS_DIR, get_config, load_config,
-                   load_config_quiet)
+                   load_config_quiet, bootstrap_cred_ttl_guard)
 from .cred import cache_manager_credential
 from .policy import _validate_ops_value
 from .runner import (detect_capabilities, recover_jobs_on_startup,
@@ -155,6 +155,9 @@ def main():
         print("[FATAL] 端口持续占用，放弃启动（壳侧将因心跳超时转 offline）")
         sys.exit(1)
     print(f"[OK] 监听 0.0.0.0:{server.server_address[1]}（防火墙仅允许 hub 机源 IP 访问）")
+    # D-v4-3-SEC 批次四：bootstrap_cred 10 分钟未消费自动作废守护（明文残留面收口）
+    if get_config().get("bootstrap_cred"):
+        threading.Thread(target=bootstrap_cred_ttl_guard, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

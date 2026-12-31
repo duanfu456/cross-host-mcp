@@ -140,12 +140,25 @@ def main():
     from fastapi import FastAPI
     app = FastAPI()
     admin_api.register_routes(app, agent_client=None)
+    # D-v4-3-SEC 批次四：admin 实例带 Host 白名单（DNS rebinding 防护）——
+    # TestClient 默认 Host=testserver 会被 421 拒，显式 base_url 指向 127.0.0.1
     client = admin_api_client = __import__("fastapi.testclient",
-                                           fromlist=["TestClient"]).TestClient(app)
+                                           fromlist=["TestClient"]).TestClient(
+        app, base_url="http://127.0.0.1")
     admin_api._SESSIONS.clear()
     resp = client.post("/api/login",
                        json={"username": "admin", "password": "Admin@123"})
     ok(resp.status_code == 200, "admin/Admin@123 管理页登录成功")
+    # P2 DNS rebinding：非白名单 Host → 421
+    evil = __import__("fastapi.testclient",
+                      fromlist=["TestClient"]).TestClient(
+        app, base_url="http://evil.example.com")
+    resp = evil.post("/api/login",
+                     json={"username": "admin", "password": "Admin@123"})
+    ok(resp.status_code == 421,
+       f"Host 白名单外（evil.example.com）→ 421（实际 {resp.status_code}）")
+    resp = evil.get("/api/accounts")
+    ok(resp.status_code == 421, "rebinding 形态任意路径 → 421")
     resp = client.post("/api/me/password",
                        json={"old_password": "Wrong@123", "new_password": "NewPass@456"})
     ok(resp.status_code == 400, "旧口令不正确 → 400")

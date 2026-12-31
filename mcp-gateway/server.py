@@ -50,6 +50,9 @@ BASE_DIR = Path(__file__).resolve().parent
 AGENT_CLIENT = AgentClient()
 # MCP 会话表 {session_id: {username, queue}}（SSE 下行队列）
 SESSIONS = {}
+# D-v4-3-SEC 批次四（P2 DoS）：SSE 并发连接上限——认证账户可无限开连接
+# 耗内存 + 每连接 5s 一次 DB 查询拖垮单连接 SQLite。超限拒绝新连接。
+SSE_MAX_SESSIONS = 64
 
 
 def build_app(admin_instance=False) -> FastAPI:
@@ -127,6 +130,13 @@ def build_app(admin_instance=False) -> FastAPI:
         account, errresp = _sse_auth_or_401(request)
         if errresp is not None:
             return errresp
+        # D-v4-3-SEC 批次四（P2 DoS）：并发连接上限
+        if len(SESSIONS) >= SSE_MAX_SESSIONS:
+            db.audit(account["username"],
+                     request.client.host if request.client else "",
+                     "connect", "SSE 连接拒绝（并发上限）", "hub", None,
+                     "denied", rule="SSE_MAX_SESSIONS")
+            return _raw_json(503, {"error": "SSE 并发连接已达上限（64）"})
         session_id = uuid.uuid4().hex
         queue: asyncio.Queue = asyncio.Queue()
         SESSIONS[session_id] = {"username": account["username"], "queue": queue}

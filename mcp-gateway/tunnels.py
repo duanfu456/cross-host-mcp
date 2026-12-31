@@ -393,17 +393,13 @@ def guard_loop(agent_client=None, interval_s=2.0):
                 if agent_client is not None:
                     import asyncio
                     try:
-                        loop = asyncio.get_event_loop()
-                        if loop.is_running():
-                            asyncio.ensure_future(
-                                agent_client.tunnel_close_by_host(
-                                    entry["agent"], tid))
-                        else:
-                            loop.run_until_complete(
-                                agent_client.tunnel_close_by_host(
-                                    entry["agent"], tid))
-                    except (RuntimeError, ValueError):
-                        pass  # 无可用事件循环（纯线程上下文）：agent 侧 TTL 自会回收
+                        # D-v4-3-SEC 批次四（P2 清理）：原 loop.is_running() 分支
+                        # 在守护线程上下文恒抛 RuntimeError（线程无事件循环）——
+                        # 纯死代码。守护线程无主 loop 引用，正确姿势是起一次性
+                        # 短命 loop 同步等待 close 完成（agent 侧 TTL 自会兜底）。
+                        asyncio.run(
+                            agent_client.tunnel_close_by_host(
+                                entry["agent"], tid))
                     except Exception as e:
                         print(f"[WARN] expire 指令 agent close 失败"
                               f"（壳侧已回收）: {e}")

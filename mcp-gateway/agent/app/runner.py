@@ -447,7 +447,8 @@ def do_fetch(request_id, url, method, headers, body, timeout_s):
             if kl in _FETCH_HEADERS_SUMMARY:
                 summary[k] = str(v)[:512]
         return {"status_code": status,
-                "reason": str(resp_headers.get("", "")) if False else None,
+                # D-v4-3-SEC 批次四（P2 清理）：原 "reason": ... if False else None
+                # 恒 None（残留调试）——HTTP reason phrase 由 headers_summary 覆盖
                 "headers": summary,
                 "headers_total": len(resp_headers),
                 "body": body_text[:_FETCH_BODY_LIMIT] if truncated else body_text,

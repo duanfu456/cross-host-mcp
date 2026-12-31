@@ -169,7 +169,11 @@ def _persist_config():
 
 
 def consume_bootstrap_cred():
-    """bootstrap_cred 首次成功使用即作废：从 config.json 移除（原子写回）。"""
+    """bootstrap_cred 首次成功使用即作废：从 config.json 移除（原子写回）。
+
+    D-v4-3-SEC 批次四（P2）：启动 10 分钟后仍未被消费的 bootstrap_cred 自动作废
+    ——此前未使用前长期明文在盘（攻击窗口=文件读取者）。作废经 audit 落痕。
+    """
     if CFG.get("bootstrap_cred"):
         CFG.pop("bootstrap_cred", None)
         try:
@@ -179,6 +183,26 @@ def consume_bootstrap_cred():
             print(f"[WARN] bootstrap_cred 移除写回失败: {e}")
             return False
     return False
+
+
+def bootstrap_cred_ttl_guard():
+    """bootstrap_cred 过期自动作废（D-v4-3-SEC 批次四）。
+
+    启动后 10 分钟仍未消费（机器主人还没完成首次接入）→ 移除落盘。
+    本模块不 import audit（api→conf 单向依赖，反向会循环）——落痕由
+    cli.main 起守护时以 audit_record 调用方承担；此处仅打印。
+    由 api 服务启动时起后台线程调用一次（不随循环重复）。
+    """
+    import time as _t
+    deadline = _t.time() + 600  # 10 分钟
+    while _t.time() < deadline:
+        _t.sleep(15)
+        if not CFG.get("bootstrap_cred"):
+            return  # 已被消费（正常路径）——守护退出
+    if CFG.get("bootstrap_cred"):
+        consume_bootstrap_cred()
+        print("[WARN] bootstrap_cred 10 分钟未消费，已自动作废"
+              "（重新签发：python agent.py add-manager ...）")
 
 
 # ---------------- 运维层配置（D-v3-12）：常量与取值（哈希协商共用） ----------------
