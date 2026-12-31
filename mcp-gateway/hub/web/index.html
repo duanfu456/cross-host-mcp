@@ -148,6 +148,17 @@ select.sel{cursor:pointer}
 .btn-ok{width:96px;height:36px;background:var(--blue);border:none;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;color:#fff;cursor:pointer;font-family:var(--sans)}
 .btn-ok:disabled{background:var(--gray-lt)}
 .dlg-err{font-size:12px;color:var(--red);min-height:14px}
+/* adopt 弹窗（D-v4-4 UI 接入） */
+.adpt-note{background:var(--blue-bg);border-radius:6px;padding:9px 12px;font-size:12px;color:var(--blue);line-height:1.6;width:100%}
+.adpt-sec{display:flex;flex-direction:column;gap:10px;width:100%}
+.adpt-sec-title{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:500;color:var(--gray);white-space:nowrap}
+.adpt-sec-title::after{content:'';flex:1;height:1px;background:var(--line)}
+.adpt-row{display:flex;gap:10px;width:100%}
+.adpt-row .fld{flex:1;min-width:0}
+.pwd-wrap{position:relative;width:100%}
+.pwd-wrap input{width:100%;padding-right:34px}
+.eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:none;background:transparent;cursor:pointer;font-size:13px;padding:4px;line-height:1;color:var(--gray-lt)}
+.eye:hover{color:var(--blue)}
 .back-link{height:32px;padding:0 12px;background:#fff;border:1px solid var(--line-2);border-radius:4px;display:inline-flex;align-items:center;font-size:13px;color:var(--ink-2);cursor:pointer;font-family:var(--sans)}
 </style>
 </head>
@@ -779,8 +790,11 @@ async function pageHosts() {
     const authTag = a.auth_mode === 'agent-local'
       ? '<span class="pill self" title="凭据由机器主人签发（adopt 接入）；401 不触发 reauth">agent-local</span>'
       : '<span class="pill route" title="存量记录（register 协议已删）">legacy</span>';
+    const mgrTag = a.manager_name && a.manager_name !== 'default'
+      ? `<span class="pill builtin" title="用户组名 = agent 侧 users/ 模板文件名（D-v4-4 接入对应口径）">${esc(a.manager_name)}</span>`
+      : '';
     return `<div class="trow">
-      <div class="tc" style="width:140px"><b class="mono">${esc(a.hostname)}</b></div>
+      <div class="tc" style="width:140px"><b class="mono">${esc(a.hostname)}</b> ${mgrTag}</div>
       <div class="tc" style="width:150px;font-size:12px">${esc(a.os || '')}</div>
       <div class="tc" style="width:90px"><span class="pill ${a.status}">${a.status}</span> ${authTag}</div>
       <div class="tc" style="width:160px"><span class="mono" style="font-size:11px">${esc((a.last_heartbeat || '').slice(0, 19))}</span></div>
@@ -802,20 +816,11 @@ async function pageHosts() {
       ${rows || '<div class="trow"><div class="tc" style="color:var(--gray)">暂无已注册目标机（部署 agent 后自动注册上线）</div></div>'}
     </div>
     <div class="edit-card" style="margin-top:8px">
-      <div class="sec-title">▌接入已有 agent（D-v4-3 唯一接入方式：机器已独立运行且创建了纳管方，凭 name + 凭据接入；凭据由机器主人 add-manager 签发）</div>
-      <div class="li-add">
-        <input class="mono" id="adopt-url" placeholder="agent 地址 http://10.0.0.9:9701" style="flex:1.2">
-        <input class="mono" id="adopt-name" placeholder="用户组名（users/ 文件名,如 ops.json）" style="width:190px">
-        <input class="mono" id="adopt-k" placeholder="该模板的 k" style="width:130px" type="password">
-        <input class="mono" id="adopt-cred" placeholder="接入凭据（=模板 k,固定组一致）" style="width:170px" type="password">
-        <input class="mono" id="adopt-host" placeholder="壳侧显示名 hostname" style="width:130px">
-        <button class="btn-primary" style="height:30px;font-size:12px" onclick="adoptAgent()">接入</button>
-      </div>
-      <div class="lab-sub">接入流程：先 GET /ping 连通校验，再经一次真实凭据试调用确认有效，通过后落表（列表 auth_mode 标 agent-local）。rotate 后可用下方更新凭据入口同步新凭据。</div>
-      <div class="li-add" style="margin-top:4px">
-        <input class="mono" id="cred-host" placeholder="hostname（已接入的 agent-local 记录）" style="flex:1">
-        <input class="mono" id="cred-new" placeholder="rotate 后的新凭据" style="width:200px" type="password">
-        <button class="btn-primary" style="height:30px;font-size:12px;background:var(--green)" onclick="updateCred()">更新凭据</button>
+      <div class="sec-title">▌接入已有 agent（D-v4-3 唯一接入方式：机器已独立运行且创建了纳管方，凭组名 + 凭据接入；凭据由机器主人 add-manager 签发）</div>
+      <div style="display:flex;gap:10px;width:100%;align-items:center">
+        <button class="btn-primary" onclick="dlgAdopt()">＋ 新增接入</button>
+        <button class="btn-outline" onclick="dlgUpdateCred()">更新凭据（rotate 后同步）</button>
+        <span class="st-dim" style="font-size:12px">同机不同用户组可分别接入（D-v4-4）；组名 = agent 侧 users/ 模板文件名含后缀</span>
       </div>
     </div>
     <div class="page-head" style="margin-top:8px"><div class="page-title" style="font-size:17px">活动隧道</div>
@@ -825,6 +830,40 @@ async function pageHosts() {
   clearInterval(TUN_TIMER);
   TUN_TIMER = setInterval(refreshTunnels, 10000);
 }
+/* 通用密码显隐眼睛开关 */
+function pwdEye(inputId, btn) {
+  const el = $(inputId);
+  el.type = el.type === 'password' ? 'text' : 'password';
+  btn.textContent = el.type === 'password' ? '👁' : '🙈';
+}
+async function dlgAdopt() {
+  dlgOpen(`<h3>接入已有 agent</h3>
+    <div class="adpt-note">ⓘ 流程：连通校验 → 真实凭据试调用 → 组名/k 双校验（D-v4-4）→ 落表。
+    组名 = 目标机 <b>users/ 目录下模板文件名（含后缀）</b>；k 与接入凭据 = 该模板内定义的 k（固定凭据组两者一致；随机凭据组 k 留空、凭据填 add-manager 打印值）。</div>
+    <div class="adpt-sec">
+      <div class="adpt-sec-title">目标机信息</div>
+      <div class="adpt-row">
+        <div class="fld"><label>agent 地址</label>
+          <input class="mono" id="adopt-url" placeholder="http://10.0.0.9:9701"></div>
+        <div class="fld"><label>壳侧显示名 hostname</label>
+          <input class="mono" id="adopt-host" placeholder="如 duanfu-win（列表行标识）"></div>
+      </div>
+      <div class="adpt-sec-title">用户组与凭据（与 agent 侧 users/ 模板对应）</div>
+      <div class="adpt-row">
+        <div class="fld"><label>用户组名（模板文件名含后缀）</label>
+          <input class="mono" id="adopt-name" placeholder="如 ops.json"></div>
+        <div class="fld"><label>模板 k（随机凭据组留空）</label>
+          <div class="pwd-wrap"><input class="mono" id="adopt-k" type="password" placeholder="模板内 k 字段值">
+            <button class="eye" type="button" tabindex="-1" onclick="pwdEye('#adopt-k', this)">👁</button></div></div>
+      </div>
+      <div class="fld"><label>接入凭据（add-manager 签发，仅打印一次）</label>
+        <div class="pwd-wrap"><input class="mono" id="adopt-cred" type="password" placeholder="粘贴纳管方凭据">
+          <button class="eye" type="button" tabindex="-1" onclick="pwdEye('#adopt-cred', this)">👁</button></div></div>
+    </div>
+    <div class="dlg-err" id="ad-err"></div>
+    <div class="btn-row"><button class="btn-cancel" onclick="dlgClose()">取消</button>
+      <button class="btn-ok" id="ad-ok" onclick="adoptAgent()">接入</button></div>`);
+}
 async function adoptAgent() {
   const body = {
     agent_url: $('#adopt-url').value.trim(),
@@ -833,24 +872,52 @@ async function adoptAgent() {
     cred: $('#adopt-cred').value.trim(),
     hostname: $('#adopt-host').value.trim(),
   };
-  if (!body.agent_url || !body.manager_name || !body.k || !body.cred || !body.hostname) {
-    toast('地址/用户组名(文件名)/k/凭据/hostname 五项均必填', true); return;
+  const err = $('#ad-err'), okBtn = $('#ad-ok');
+  err.textContent = '';
+  if (!body.agent_url || !body.manager_name || !body.cred || !body.hostname) {
+    err.textContent = '地址 / 用户组名 / 接入凭据 / hostname 四项均必填（k 仅随机凭据组可留空）';
+    return;
   }
+  if (!/^https?:\/\//.test(body.agent_url)) {
+    err.textContent = 'agent 地址须以 http:// 或 https:// 开头'; return;
+  }
+  okBtn.disabled = true; okBtn.textContent = '校验中…';
   try {
     const d = await api('POST', '/api/agents/adopt', body);
-    $('#adopt-url').value = $('#adopt-name').value = $('#adopt-cred').value = $('#adopt-host').value = '';
+    dlgClose();
     toast(d.notice || `接入成功：${d.hostname}（agent-local）`);
     pageHosts();
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { err.textContent = e.message; }
+  finally { okBtn.disabled = false; okBtn.textContent = '接入'; }
+}
+async function dlgUpdateCred() {
+  const rows = CACHE_AGENTS.filter(a => a.auth_mode === 'agent-local');
+  if (!rows.length) { toast('暂无已接入的 agent-local 目标机', true); return; }
+  const hostOpts = rows.map(a =>
+    `<option value="${esc(a.hostname)}">${esc(a.hostname)}（${esc(a.manager_name || 'default')}）</option>`).join('');
+  dlgOpen(`<h3>更新接入凭据</h3>
+    <div class="adpt-note">ⓘ 机器主人 rotate 凭据后，在此同步新凭据（保存后派活即刻用新凭据；401 不触发 reauth）。</div>
+    <div class="fld"><label>目标机（已接入的 agent-local 记录）</label>
+      <select class="sel" id="cred-host" style="width:100%">${hostOpts}</select></div>
+    <div class="fld"><label>rotate 后的新凭据</label>
+      <div class="pwd-wrap"><input class="mono" id="cred-new" type="password" placeholder="粘贴新凭据">
+        <button class="eye" type="button" tabindex="-1" onclick="pwdEye('#cred-new', this)">👁</button></div></div>
+    <div class="dlg-err" id="uc-err"></div>
+    <div class="btn-row"><button class="btn-cancel" onclick="dlgClose()">取消</button>
+      <button class="btn-ok" id="uc-ok" onclick="updateCred()">保 存</button></div>`);
 }
 async function updateCred() {
   const hostname = $('#cred-host').value.trim(), new_cred = $('#cred-new').value.trim();
-  if (!hostname || !new_cred) { toast('hostname 与新凭据均必填', true); return; }
+  const err = $('#uc-err'), okBtn = $('#uc-ok');
+  err.textContent = '';
+  if (!hostname || !new_cred) { err.textContent = '目标机与新凭据均必填'; return; }
+  okBtn.disabled = true; okBtn.textContent = '保存中…';
   try {
     await api('POST', '/api/agents/credential', {hostname, new_cred});
-    $('#cred-host').value = $('#cred-new').value = '';
+    dlgClose();
     toast('接入凭据已更新，派活即刻可用新凭据');
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { err.textContent = e.message; }
+  finally { okBtn.disabled = false; okBtn.textContent = '保 存'; }
 }
 async function dlgOpsConfig(id, hostname) {
   const d = await api('GET', `/api/agents/${id}/ops-config`);

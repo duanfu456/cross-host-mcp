@@ -693,6 +693,8 @@ def register_routes(app, agent_client):
                         "agent_url": r["agent_url"],
                         # v4 D-v4-1：凭据来源（hub-issued 壳签发 / agent-local 机器主人签发）
                         "auth_mode": r["auth_mode"] or "hub-issued",
+                        # D-v4-4：用户组名（users/ 文件名）——一机多组时行可区分
+                        "manager_name": r["manager_name"] or "default",
                         # D-v3-12：运维配置（null=未配置协商）与待同步态展示
                         "ops_config_json": ops,
                         "ops_dirty": bool(r["ops_config_json"])})
@@ -745,9 +747,14 @@ def register_routes(app, agent_client):
         if body is None or not isinstance(body, dict):
             return _bad_json()
         client_ip = request.client.host if request.client else "127.0.0.1"
+        # D-v4-4 接线修复：manager_name（users/ 文件名含后缀）必须传入
+        # adopt_agent 的 manager_name 形参（此前只落 name=审计显示位，
+        # 双校验按 default 跳过）；k（模板内固定凭据）透传参与 whoami 比对。
         status, resp = scheduler.adopt_agent(
             body.get("agent_url"), body.get("manager_name") or body.get("name"),
-            body.get("cred"), body.get("hostname"), client_ip)
+            body.get("cred"), body.get("hostname"), client_ip,
+            manager_name=body.get("manager_name") or body.get("name") or "default",
+            k=body.get("k"))
         return _json(status, resp)
 
     @app.post("/api/agents/credential")
