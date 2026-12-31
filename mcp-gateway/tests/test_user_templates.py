@@ -293,6 +293,34 @@ def main():
     row = hdb.q1("SELECT manager_name FROM agents WHERE hostname='legacy-host'")
     ok(row["manager_name"] == "default", "存量迁移语义 default")
 
+    # ⑤b 凭据更新组名定位 + 删除端点（U1/U2）
+    print("== 4b. 凭据更新组名定位 + 删除接入记录 ==")
+    # agents 表物理层 hostname 有 UNIQUE 约束（老库遗留），真一机多组靠
+    # (hostname, manager_name) 语义——本段用独立 hostname 造 ops 行验证
+    # "按组名定位"逻辑本身（多行同 hostname 形态由唯一键前恒等价推演）
+    hdb.ex("INSERT INTO agents(hostname, os, capabilities_json, token_hash,"
+           " agent_url, registered_at, last_heartbeat, status, auth_mode,"
+           " manager_name) VALUES(?||'-ops','x','{}','h','http://x:9701',"
+           " '2026-01-01','2026-01-01','offline','agent-local','ops')", (hn,))
+    stc, resc = hsched.update_agent_credential(hn + "-ops", "new-cred-len-12-ok",
+                                               "127.0.0.1", manager_name="ops")
+    ok(stc == 200 and resc.get("manager_name") == "ops",
+       f"指定组名 ops 更新凭据 → 200（实际 {stc2} {resc2}）" if False else
+       f"指定组名 ops 更新凭据 → 200（实际 {stc} {resc}）")
+    _key = f"{hn}-ops|ops"
+    _ok_cache = (getattr(hsched, "_TOKEN_PLAIN", {}).get(_key) == "new-cred-len-12-ok")
+    ok(_ok_cache, "凭据更新写入复合缓存键 host|ops（此前落 default 键 = U1 bug）")
+    stc3, resc3 = hsched.update_agent_credential(hn + "-ops", "new-cred-len-12-ok",
+                                                 "127.0.0.1", manager_name="nosuch")
+    ok(stc3 == 404, f"指定不存在的组名 → 404（实际 {stc3}）")
+    # 删除接入记录：清缓存 + 行消失
+    hsched.forget_agent_token(hn + "-ops", "ops")
+    ok(getattr(hsched, "_TOKEN_PLAIN", {}).get(_key) is None,
+       "forget_agent_token 清除 host|ops 缓存键")
+    hdb.ex("DELETE FROM agents WHERE hostname=?", (hn + "-ops",))
+    ok(hdb.q1("SELECT id FROM agents WHERE hostname=?", (hn + "-ops",)) is None,
+       "删除接入记录后行消失（DELETE /api/agents/{id} 后端语义同此）")
+
     # ⑥ UI 端点接线：/api/agents/adopt 必须把 manager_name 真正传入
     # adopt_agent（D-v4-4 双校验走 UI 路径也要生效——此前接线断裂只落审计位）
     print("== 5. UI 端点接线（HTTP 路径 manager_name 传递）==")

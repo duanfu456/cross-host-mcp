@@ -13,9 +13,9 @@
 ## SHA256 校验（分发前核对，防传输损坏/调包）
 
 ```
-cross-host-mcp-hub-v3.4.0-20261231.zip  6bc72ab8b596c24e25acc61cb92c3bc68dcab77994e51943067fb45da6217679
-agent-win-v3.4.0-20261231.zip           41e38b3ffa1b681537d846824e6227e17d5ca2075e1a330dfc982b4bc06a8af1
-agent-linux-v3.4.0-20261231.zip         a1ccbd29e505277b3d85847c79da643c2d95926459ef827071dd31b9397348ac
+cross-host-mcp-hub-v3.4.0-20261231.zip  fcfebb023f469a2ad20e0bddca057e15e658a5d9a0bfcae9b0dec18f3a152cf7
+agent-win-v3.4.0-20261231.zip           74613a7b575fab797a7c659898d4bbb8b1a98960e560738b503d2d5bc2c65532
+agent-linux-v3.4.0-20261231.zip         8709f47f3be7ac99d3b96e5dd69eb1e6059408e0f535c71c361c6032354da431
 ```
 
 > 重打说明：2026-12-31 由最新代码（D-v4-4 用户模板体系 + hub 首启自愈补丁

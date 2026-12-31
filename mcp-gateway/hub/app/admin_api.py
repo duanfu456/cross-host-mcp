@@ -767,8 +767,34 @@ def register_routes(app, agent_client):
             return _bad_json()
         client_ip = request.client.host if request.client else "127.0.0.1"
         status, resp = scheduler.update_agent_credential(
-            body.get("hostname"), body.get("new_cred"), client_ip)
+            body.get("hostname"), body.get("new_cred"), client_ip,
+            manager_name=body.get("manager_name") or "")
         return _json(status, resp)
+
+    @app.delete("/api/agents/{agent_id}")
+    async def agents_delete(agent_id: int, request: Request):
+        """删除接入记录（U2 功能缺口：此前接错的行只能裸 SQL 清理）。
+
+        一机多组语义：删除指定 id 的那一行（组名进审计）；派活凭据缓存键
+        同步清除，防删行后旧凭据残留内存被后续同键行误用。
+        """
+        user, err = _require_auth(request)
+        if err:
+            return err
+        r = db.q1("SELECT hostname, manager_name, auth_mode, status FROM agents"
+                  " WHERE id=?", (agent_id,))
+        if r is None:
+            return _err(404, "目标机不存在")
+        client_ip = request.client.host if request.client else "127.0.0.1"
+        eff_name = r["manager_name"] or "default"
+        db.ex("DELETE FROM agents WHERE id=?", (agent_id,))
+        scheduler.forget_agent_token(r["hostname"], eff_name)
+        db.audit(user["username"], client_ip, "agent_delete",
+                 f"删除接入记录: {r['hostname']}（manager={eff_name}, "
+                 f"auth_mode={r['auth_mode']}, 删除前状态={r['status']}）",
+                 r["hostname"], None, "ok")
+        return _json(200, {"ok": True, "id": agent_id,
+                           "hostname": r["hostname"], "manager_name": eff_name})
 
     # ===== 运维层配置（D-v3-12 R2/R4 壳侧）=====
     # D-v4-3：audit_retention_days 并入运维层（与 scheduler.OPS_KEYS / agent conf 同源）

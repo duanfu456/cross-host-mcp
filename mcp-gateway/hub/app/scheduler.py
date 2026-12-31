@@ -293,24 +293,58 @@ def adopt_agent(agent_url, name, cred, hostname, client_ip="", manager_name="def
                            "rotate 后请更新壳侧凭据"}
 
 
-def update_agent_credential(hostname, new_cred, client_ip=""):
-    """接入凭据更新端点核心（spec R5：机器主人 rotate 后把新凭据更新进壳）。"""
+def update_agent_credential(hostname, new_cred, client_ip="", manager_name=""):
+    """接入凭据更新端点核心（spec R5：机器主人 rotate 后把新凭据更新进壳）。
+
+    短名口径（用户定案）：manager_name 与落表一致（短名）；不传且该 hostname
+    仅一行时按行操作，多行时 400 要求指定组名——一机多组下凭据各自独立，
+    必须精确定位改哪一组的行与缓存键。
+    """
     hostname = (hostname or "").strip()
     new_cred = (new_cred or "").strip()
-    row = db.q1("SELECT id, auth_mode FROM agents WHERE hostname=?", (hostname,))
-    if row is None:
+    manager_name = (manager_name or "").strip()
+    # 短名规范化（与 adopt_agent 同口径）
+    if manager_name and manager_name.lower().endswith(".json"):
+        manager_name = manager_name[:-5]
+    if not hostname:
+        return 400, {"ok": False, "error": "hostname 必填"}
+    rows = db.q("SELECT id, auth_mode, manager_name FROM agents WHERE hostname=?",
+                (hostname,))
+    if not rows:
         return 404, {"ok": False, "error": f"目标机不存在: {hostname}"}
+    if manager_name:
+        row = next((r for r in rows
+                    if (r["manager_name"] or "default") == manager_name), None)
+        if row is None:
+            return 404, {"ok": False,
+                         "error": f"{hostname} 下无用户组 {manager_name} 的接入记录"
+                                  "（现有组: " + ", ".join(sorted(
+                                      {r["manager_name"] or "default" for r in rows})) + "）"}
+    elif len(rows) == 1:
+        row = rows[0]
+    else:
+        return 400, {"ok": False,
+                     "error": f"{hostname} 有 {len(rows)} 条接入记录（一机多组），"
+                              "请指定 manager_name（现有组: " + ", ".join(sorted(
+                                  {r["manager_name"] or "default" for r in rows})) + "）"}
     if row["auth_mode"] != "agent-local":
         return 400, {"ok": False,
                      "error": "仅 agent-local 记录支持凭据更新（hub-issued 凭据由壳签发自管）"}
     if not new_cred or len(new_cred) < 12:
         return 400, {"ok": False, "error": "new_cred 必填且长度 ≥12"}
+    eff_name = row["manager_name"] or "default"
     db.ex("UPDATE agents SET token_hash=? WHERE id=?",
           (_hash_token(new_cred), row["id"]))
-    remember_agent_token(hostname, new_cred)
+    remember_agent_token(hostname, new_cred, eff_name)
     db.audit("system", client_ip, "agent_cred_update",
-             f"更新接入凭据: {hostname}", hostname, None, "ok")
-    return 200, {"ok": True, "hostname": hostname}
+             f"更新接入凭据: {hostname}（manager={eff_name}）", hostname, None, "ok")
+    return 200, {"ok": True, "hostname": hostname, "manager_name": eff_name}
+
+
+def forget_agent_token(hostname, manager_name="default"):
+    """删除接入记录时同步清派活凭据缓存键（D-v4-4 复合键 host|manager）。"""
+    key = f"{hostname}|{manager_name or 'default'}"
+    _TOKEN_PLAIN.pop(key, None)
 
 
 def mark_offline_agents(heartbeat_interval_s=DEFAULT_HEARTBEAT_INTERVAL_S):

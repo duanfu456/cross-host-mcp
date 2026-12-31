@@ -378,7 +378,19 @@ async function deleteAccount(id, name) {
 }
 function dlgNewAccount() {
   const opts = CACHE_TEMPLATES.map(t => `<option value="${esc(t.name)}">${esc(t.name)} · ${esc(t.description || '')}</option>`).join('');
-  const hostOpts = CACHE_AGENTS.map(a => `<option value="${esc(a.hostname)}">${esc(a.hostname)}</option>`).join('');
+  // U4：主机白名单数据源兜底——CACHE_AGENTS 只在进过目标机页后才有值，
+  // 直接从账户页新建账户会是空下拉；缓存为空时同步拉一次
+  const buildHostOpts = () => CACHE_AGENTS.map(a =>
+    `<option value="${esc(a.hostname)}">${esc(a.hostname)}</option>`).join('');
+  let hostOpts = buildHostOpts();
+  if (!hostOpts) {
+    api('GET', '/api/agents').then(d => {
+      CACHE_AGENTS = d.agents;
+      const sel = $('#na-hosts');
+      if (sel) sel.innerHTML = buildHostOpts() || '<option value="">（当前无目标机）</option>';
+    }).catch(() => {});
+    hostOpts = '<option value="">加载中…</option>';
+  }
   dlgOpen(`<h3>新建账户</h3>
     <div class="fld"><label>用户名</label><input class="mono" id="na-user"></div>
     <div class="fld"><label>口令</label>
@@ -613,8 +625,9 @@ async function submitEditTemplate(id) {
   document.querySelectorAll('[data-t-tools]').forEach(cb => perms.tools[cb.dataset.tTools] = cb.checked);
   try {
     const r = await api('PATCH', `/api/role-templates/${id}`, {permissions: perms, description: $('#tp-desc').value});
-    if (!confirm(`保存成功：将影响 ${r.affected_accounts} 个继承账户（已生效）`)) {}
-    dlgClose(); goto('roles');
+    dlgClose();
+    toast(`模板已保存：影响 ${r.affected_accounts} 个继承账户（已生效）`);
+    goto('roles');
   } catch (e) { $('#tp-err').textContent = e.message; }
 }
 function dlgCopyTemplate(from) {
@@ -746,8 +759,9 @@ function buildAuditParams(limit, offset) {
   return params;
 }
 async function queryAudit() {
-  const params = buildAuditParams(50, AUDIT_PAGE * 50);
-  const d = await api('GET', '/api/audit?' + params.toString());
+  try {
+    const params = buildAuditParams(50, AUDIT_PAGE * 50);
+    const d = await api('GET', '/api/audit?' + params.toString());
   const rows = d.items.map(it => `<div class="audit-row" onclick="this.classList.toggle('open')">
     <div class="a-main">
       <div class="tc" style="width:150px"><span class="mono" style="font-size:12px;color:var(--ink-3)">${esc(it.ts?.slice(0, 19))}</span></div>
@@ -771,6 +785,11 @@ async function queryAudit() {
     <div class="pager">第 ${AUDIT_PAGE + 1} / ${totalPages} 页 · 共 ${d.total} 条
       <button class="btn-outline" style="height:28px" ${AUDIT_PAGE <= 0 ? 'disabled' : ''} onclick="AUDIT_PAGE--;queryAudit()">上一页</button>
       <button class="btn-outline" style="height:28px" ${AUDIT_PAGE + 1 >= totalPages ? 'disabled' : ''} onclick="AUDIT_PAGE++;queryAudit()">下一页</button></div>`;
+  } catch (e) {
+    // U5：审计查询不在 goto 渲染链内，fetch 失败必须自己兜底（此前静默无反应）
+    const el = $('#au-table');
+    if (el) el.innerHTML = `<div class="trow"><div class="tc" style="color:var(--red);font-size:12px">查询失败：${esc(e.message)}</div></div>`;
+  }
 }
 function dlgPurge() {
   dlgOpen(`<h3>清理审计</h3>
@@ -789,14 +808,17 @@ async function submitPurge() {
 }
 async function exportCsv() {
   // 同过滤参数拉全量（上限 500）导出——与查询共用 buildAuditParams（B3）
-  const params = buildAuditParams(500, 0);
-  const d = await api('GET', '/api/audit?' + params.toString());
-  const head = 'id,ts,username,client_ip,tool_name,target_host,job_id,result_status,rule_hit,error_message,duration_ms,command_line';
-  const lines = d.items.map(it => [it.id, it.ts, it.username, it.client_ip, it.tool_name, it.target_host, it.job_id, it.result_status, it.rule_hit, it.error_message, it.duration_ms, it.command_line]
-    .map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
-  const blob = new Blob(['\ufeff' + head + '\n' + lines.join('\n')], {type: 'text/csv'});
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = 'audit.csv'; a.click();
+  try {
+    const params = buildAuditParams(500, 0);
+    const d = await api('GET', '/api/audit?' + params.toString());
+    const head = 'id,ts,username,client_ip,tool_name,target_host,job_id,result_status,rule_hit,error_message,duration_ms,command_line';
+    const lines = d.items.map(it => [it.id, it.ts, it.username, it.client_ip, it.tool_name, it.target_host, it.job_id, it.result_status, it.rule_hit, it.error_message, it.duration_ms, it.command_line]
+      .map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+    const blob = new Blob(['\ufeff' + head + '\n' + lines.join('\n')], {type: 'text/csv'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = 'audit.csv'; a.click();
+    toast(`已导出 ${d.items.length} 条（当前过滤条件）`);
+  } catch (e) { toast('导出失败：' + e.message, true); }
 }
 
 /* ================= 目标机 ================= */
@@ -829,6 +851,7 @@ async function pageHosts() {
         ${a.status === 'disabled'
           ? `<a class="op-link" onclick="agentEnable(${a.id}, true)">启用</a>`
           : `<a class="op-link danger" onclick="agentEnable(${a.id}, false)">禁用</a>`}
+        <a class="op-link danger" onclick="deleteAgent(${a.id}, '${esc(a.hostname)}', '${esc(String(a.manager_name || 'default').replace(/\.json$/i, ''))}')">删除</a>
         ${opsTag}
       </div></div>`;
   }).join('');
@@ -915,10 +938,12 @@ async function adoptAgent() {
 async function dlgUpdateCred() {
   const rows = CACHE_AGENTS.filter(a => a.auth_mode === 'agent-local');
   if (!rows.length) { toast('暂无已接入的 agent-local 目标机', true); return; }
-  const hostOpts = rows.map(a =>
-    `<option value="${esc(a.hostname)}">${esc(a.hostname)}（${esc(String(a.manager_name || 'default').replace(/\.json$/i, ''))}）</option>`).join('');
+  const hostOpts = rows.map(a => {
+    const short = String(a.manager_name || 'default').replace(/\.json$/i, '');
+    return `<option value="${esc(a.hostname)}|${esc(short)}">${esc(a.hostname)}（${esc(short)}）</option>`;
+  }).join('');
   dlgOpen(`<h3>更新接入凭据</h3>
-    <div class="adpt-note">ⓘ 机器主人 rotate 凭据后，在此同步新凭据（保存后派活即刻用新凭据；401 不触发 reauth）。</div>
+    <div class="adpt-note">ⓘ 机器主人 rotate 凭据后，在此同步新凭据（按「主机+组」精确定位——一机多组各组凭据独立；保存后派活即刻用新凭据）。</div>
     <div class="fld"><label>目标机（已接入的 agent-local 记录）</label>
       <select class="sel" id="cred-host" style="width:100%">${hostOpts}</select></div>
     <div class="fld"><label>rotate 后的新凭据</label>
@@ -929,15 +954,16 @@ async function dlgUpdateCred() {
       <button class="btn-ok" id="uc-ok" onclick="updateCred()">保 存</button></div>`);
 }
 async function updateCred() {
-  const hostname = $('#cred-host').value.trim(), new_cred = $('#cred-new').value.trim();
+  const [hostname, manager_name] = $('#cred-host').value.split('|');
+  const new_cred = $('#cred-new').value.trim();
   const err = $('#uc-err'), okBtn = $('#uc-ok');
   err.textContent = '';
   if (!hostname || !new_cred) { err.textContent = '目标机与新凭据均必填'; return; }
   okBtn.disabled = true; okBtn.textContent = '保存中…';
   try {
-    await api('POST', '/api/agents/credential', {hostname, new_cred});
+    await api('POST', '/api/agents/credential', {hostname, new_cred, manager_name});
     dlgClose();
-    toast('接入凭据已更新，派活即刻可用新凭据');
+    toast(`接入凭据已更新（${hostname} / ${manager_name}），派活即刻可用新凭据`);
   } catch (e) { err.textContent = e.message; }
   finally { okBtn.disabled = false; okBtn.textContent = '保 存'; }
 }
@@ -1014,6 +1040,11 @@ async function agentEnable(id, enable) {
   try { await api('POST', `/api/agents/${id}/${enable ? 'enable' : 'disable'}`, {});
     toast(enable ? '已启用（等心跳恢复 online）' : '已禁用（立即拒绝派活）'); pageHosts();
   } catch (e) { toast(e.message, true); }
+}
+async function deleteAgent(id, hostname, manager) {
+  if (!confirm(`确认删除接入记录「${hostname}（${manager}）」？删除后壳侧不再派活该组；agent 侧不受影响，可重新接入。`)) return;
+  try { await api('DELETE', `/api/agents/${id}`); toast(`已删除：${hostname}（${manager}）`); pageHosts(); }
+  catch (e) { toast(e.message, true); }
 }
 
 /* ================= 启动 ================= */
