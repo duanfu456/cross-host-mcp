@@ -21,12 +21,11 @@
 
 ## 2. agent 侧接入校验链（组名+k 匹配）
 
-- [ ] 1.5 接入校验（hub 提交 manager_name=users/**文件名带后缀**（如
-      `ops.json`）+ k）：①文件精确存在 ②模板 k 与提交 k **字符串全等**
-      ——两项都过才接入（任一失败 403「组名或 k 不匹配」，不区分哪项防
-      枚举）；k=null 模板走随机模式链路。**验证**：k 固定组提交错 k → 403；
-      提交不存在的文件名 → 403；文件名+k 全对 → 接入成功且 permissions
-      来自该模板
+- [ ] 1.5 NEW 端点 `GET /manager/whoami`（纳管方凭据鉴权）：返回
+      `{name, template_source(模板文件名含后缀，null=CLI 随机), k(模板内
+      k 明文，null=随机模式)}`——hub adopt 流程双校验的数据源。
+      **验证**：ops.json 组凭据调 whoami → template_source=ops.json 且
+      k=模板 k；随机组 → template_source=null
 - [ ] 1.6 managers 表幂等加列 `template_source`（模板文件名，null=CLI 随机），
       /manager/list 返回该字段。**验证**：模板接入行带 template_source
 
@@ -35,16 +34,18 @@
 - [ ] 2.1 gateway.db agents 表幂等加列 `manager_name TEXT DEFAULT 'default'`；
       存量行迁移 'default'。**验证**：老库升级后行带 manager_name='default'
 - [ ] 2.2 adopt 参数加 `manager_name`（=users/ 文件名含后缀，默认
-      default）+ `k`（模板内 k 值）——**文件名与 k 完全对应才接入**；
-      唯一键 (hostname, manager_name)，同机不同模板文件可分别接入。
-      **验证**：同机 adopt ops.json（k 对）→ 接入；k 错 → 403；同组重复
+      default）+ `k`——adopt 流程内双校验：①cred 打 /manager/login（既有）
+      ②whoami 取 template_source/k 与提交值全等比对——任一不过 403
+      「组名或 k 不匹配」；唯一键 (hostname, manager_name)，同机不同模板
+      文件可分别接入。**验证**：同机 adopt ops.json（k 对）→ 接入；
+      k 错 → 403；manager_name 与 template_source 错配 → 403；同组重复
       → 400 冲突；不同模板文件同机 → agents 表 2 行
 - [ ] 2.3 派活路由：agent_client 按 (host, manager_name) 取凭据——
       tools.py proc_exec 等的 arguments 加可选 `manager` 字段（缺省 default）；
       B 机账户 allowed_hosts 语义不变（仍按 host）。**验证**：同机两组分别
       派活，audit 记录各自 manager_name；缺省走 default
 - [ ] 2.4 admin_api adopt 端点收 manager_name（文件名含后缀）+ k，
-      转发 agent 校验；审计记录带组名与 k 校验结果（不落 k 明文）。
+      透传 scheduler 双校验；审计记录带组名与校验结果（k 明文不落审计）。
       **验证**：adopt 后 audit_log 命令行含组名；审计无 k 明文
 - [ ] 2.5 web/index.html adopt 表单加「用户组名」输入框（默认 default）+
       目标机详情显示 manager_name。**验证**：手动 adopt 流程可见可选

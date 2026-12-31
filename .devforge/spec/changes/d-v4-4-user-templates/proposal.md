@@ -11,8 +11,9 @@ agent 侧的多用户组能力（managers 表：凭据/权限五维/限额/日�
    "凭据预先配好、hub 端直接填"的运维习惯无法满足；
 3. **hub 端不知道 agent 有哪些用户组**——adopt 只填凭据，凭据错了才报错，
    "该选哪个用户"全靠口头约定；
-4. **一机一身份**——agents 表 hostname 唯一键，agent 侧配了多组也只用得上
-   adopt 绑死的那一个。
+4. **一机一身份**——agents 表以 hostname（hub 侧行标识：agent 心跳自报
+   socket.gethostname()，agent 本地不存不认）为唯一键，agent 侧配了多组
+   也只用得上 adopt 绑死的那一个。
 
 用户决策（2026-12-31 会话）：**k 明文写入模板文件，用户明确容忍**——
 agent 机器本就是机器主人自己的，文件可读=机器主人，信任边界自然；
@@ -49,21 +50,31 @@ agent 机器本就是机器主人自己的，文件可读=机器主人，信任�
    k 非 null 的组直接用模板 k 作为凭据（哈希落库），k 为 null 的组
    随机生成打印一次
 
-4. **接入校验链改造**（hub 提交的组标识 = users/ **文件名带后缀**，如
-   `ops.json`——用户明确口径）：
-   hub 提交 `manager_name`（=模板文件名含后缀）+ `k` → agent 校验：
-   a) `users/<manager_name>` 文件**存在**（精确文件名匹配，含后缀）
-   b) 模板内 `k` 字段与提交的 k **完全一致**（字符串全等）
-   两项都命中 → 接入成功，绑定该模板权限（managers 落哈希）；
-   任一不命中 → 403（组名或 k 不匹配，不区分哪项失败——防枚举）
-   特例：`default` 存量组与 k=null 随机模式维持既有链路（add-manager）
+4. **接入校验链改造**（关键事实：agent 侧**没有 /adopt 端点**——adopt 是
+   hub 主动发起：GET /ping 连通 + 用提交凭据打 /exec 探测，agent 不感知
+   "接入动作"。因此组名+k 校验的正确落点在 hub 侧 adopt 流程内）：
+
+   hub 提交 `manager_name`（=users/ **文件名带后缀**，如 `ops.json`——用户
+   明确口径）+ `k` → hub 校验：
+   a) **凭据真实性**：用 cred 打 agent /manager/login（既有链路）——
+      login 成功 = cred 与某组哈希匹配（组身份验证由 agent 哈希比对天然完成）
+   b) **组名↔模板文件名对应**：NEW agent 端点 `GET /manager/whoami`
+      （纳管方凭据鉴权）返回 `{name, template_source, k}`：template_source
+      =模板文件名（含后缀）；k=模板内 k 明文（agent 本机可读模板——机器
+      主人视角天然可见；hub 拿它与提交的 k 全等比对）
+   c) manager_name 与 template_source **不一致**，或提交 k ≠ whoami 返回的
+      k → adopt 拒绝 403（「组名或 k 不匹配」，不区分哪项——防枚举）
+   d) 兼容链路：cred 对应无模板来源的组（CLI 随机建的存量行）→ 按既有
+      流程接入（manager_name 填实际组名）
 
 ### hub 侧
 
 5. **agents 表幂等加列 `manager_name TEXT DEFAULT 'default'`**：
    - adopt 表单新增两个字段：「用户组名」= users/ **文件名带后缀**（如
-     `ops.json`）+「k」= 模板内 k 值——两者与 agent 侧模板**完全对应**
-     才允许接入（机器主人把文件名+k 一起分发给 hub 管理员）
+     `ops.json`）+「k」= 模板内 k 值——机器主人把文件名+k 一起分发给
+     hub 管理员；adopt 流程内 hub 完成「凭据真实性（/manager/login）+
+     组名↔template_source 全等（/manager/whoami）」双校验，任一不过
+     403 拒绝
    - 唯一键语义 `(hostname, manager_name)`：同机不同组（不同模板文件）
      可分别接入（存量行迁移默认 'default'）
    - 派活路由按 (host, manager_name) 取对应凭据；审计双维度落库
@@ -81,8 +92,8 @@ agent 机器本就是机器主人自己的，文件可读=机器主人，信任�
 ## Impact
 
 - agent：`conf.py`（users 目录常量/模板扫描）、`store.py`（managers 加列
-  template_source）、`api.py`（接入校验链/组名路由）、`cli.py`（user 子命令/
-  首启播种）、`users/` 目录（NEW 4 个内置模板）
+  template_source）、`api.py`（NEW /manager/whoami 端点+组名路由）、
+  `cli.py`（user 子命令/首启播种）、`users/` 目录（NEW 4 个内置模板）
 - hub：`scheduler.py`（adopt 参数/唯一键/派活路由）、`db.py`（幂等加列）、
   `admin_api.py`（adopt 参数）、`web/index.html`（adopt 表单）
 - 测试：users/ 模板加载、CLI user 子命令、固定 k 接入校验、一机多组接入、
