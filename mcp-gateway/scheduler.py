@@ -97,6 +97,36 @@ async def heartbeat(payload, client_ip):
         return 404, {"ok": False, "error": "unknown host"}
     db.ex("UPDATE agents SET last_heartbeat=?, status='online' WHERE id=?",
           (_now(), row["id"]))
+    # D-v4-3-SEC 批次五（链8①）：agent 推送 agent.db 审计增量（/manager/*
+    # 提权操作回传）→ 落 gateway.db audit_log。幂等去重键=(manager_name,id)：
+    # agent 重启游标归零重推不产生重复行。username 记 "agent:<纳管方名>"。
+    pushed_rows = payload.get("audit_rows")
+    if isinstance(pushed_rows, list) and pushed_rows:
+        for ar in pushed_rows:
+            if not isinstance(ar, dict):
+                continue
+            try:
+                rid = int(ar.get("id") or 0)
+            except (TypeError, ValueError):
+                continue
+            dup = db.q1("SELECT id FROM audit_log WHERE username=? AND"
+                        " command_line=? AND target_host=? AND result_status=?"
+                        " AND ts=?",
+                        (f"agent:{ar.get('manager_name') or '?'}",
+                         str(ar.get("command") or "")[:2000],
+                         hostname or "hub", str(ar.get("result") or "")[:500],
+                         ar.get("ts") or ""))
+            if dup:
+                continue  # 幂等：agent 重启重推跳过
+            db.audit(f"agent:{ar.get('manager_name') or '?'}",
+                     str(ar.get("client_ip") or "")[:64],
+                     str(ar.get("tool") or "agent_audit"),
+                     str(ar.get("command") or "")[:2000],
+                     hostname or "hub", None,
+                     "ok" if str(ar.get("result") or "").startswith("ok")
+                     else "error",
+                     rule_hit="agent-audit-mirror",
+                     error_message=str(ar.get("result") or "")[:500])
     # D-v4-3：adopt 落表 capabilities_json="{}"——注册协议已删，探测能力改由
     # 心跳体上报（capabilities dict 全量覆盖；旧 agent 无此字段跳过保持存量）
     caps_payload = payload.get("capabilities")
@@ -123,7 +153,9 @@ async def heartbeat(payload, client_ip):
     reported = payload.get("cfg_hash")
     reload = bool(row["ops_config_json"]) and bool(reported) \
         and _ops_hash(expected) != reported
-    return 200, {"ok": True, "reload": reload,
+    # D-v4-3-SEC 批次五：audit_ack=True 通告 agent 可推送审计增量（下次心跳
+    # 起携带 audit_rows；本响应若已含推送则即视为确认）
+    return 200, {"ok": True, "reload": reload, "audit_ack": True,
                  **({"ops": expected} if reload else {})}
 
 

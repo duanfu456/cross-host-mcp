@@ -879,9 +879,19 @@ class AgentHandler(BaseHTTPRequestHandler):
 
     def _manager_dispatch(self, op, operator, payload):
         tool = f"manager_{op}"
+        # D-v4-3-SEC 批次五（P1 链8②横向泄露收敛）：list/audit/export 三个
+        # 全局视图端点此前对所有纳管方一视同仁——ops/readonly 纳管方可读
+        # 全部纳管方的审计与配置（机器主人分权被绕过）。收敛规则：
+        #   root（__bootstrap__ 或 default 首纳管方）→ 全量视图（机器主人身份）
+        #   其它纳管方 → 仅自身数据（audit 强制 manager_name=自身）
+        is_root = operator in ("__bootstrap__", "default")
         if op == "list":
-            rows = adb_q("SELECT name, enabled, hub_url, permissions, last_seen,"
-                         " created_at FROM managers ORDER BY name")
+            if not is_root:
+                rows = adb_q("SELECT name, enabled, hub_url, permissions, last_seen,"
+                             " created_at FROM managers WHERE name=?", (operator,))
+            else:
+                rows = adb_q("SELECT name, enabled, hub_url, permissions, last_seen,"
+                             " created_at FROM managers ORDER BY name")
             out = []
             for r in rows:
                 perms = manager_permissions(r["name"])
@@ -963,7 +973,16 @@ class AgentHandler(BaseHTTPRequestHandler):
 
         if op == "audit":
             name = (payload.get("name") or "").strip()
-            limit = max(1, min(int(payload.get("limit") or 100), 500))
+            # 批次五横向泄露收敛：非 root 纳管方强制 manager_name=自身
+            #（请求任意 name 一律改写为 operator——不泄露他者审计）
+            if not is_root:
+                name = operator
+            # 批次五修复：limit 非整数此前 ValueError 未捕获（ThreadingHTTPServer
+            # 打印堆栈中断连接）——回 400 干净拒绝
+            try:
+                limit = max(1, min(int(payload.get("limit") or 100), 500))
+            except (TypeError, ValueError):
+                return self._send_json(400, {"error": "limit 必须为整数"})
             sql = "SELECT id, ts, manager_name, tool, command, result, duration_ms," \
                   " client_ip, request_id, stdout_digest FROM audit WHERE 1=1"
             args = []
@@ -1000,9 +1019,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                 "created_at": row["created_at"], "last_seen": row["last_seen"]})
 
         if op == "export":
-            # D-v4-3 R4 人可读导出：全部纳管方配置（凭据仅类型不含材料）
-            rows = adb_q("SELECT name, permissions, hub_url, enabled, created_at,"
-                         " last_seen FROM managers ORDER BY name")
+            # D-v4-3 R4 人可读导出（凭据仅类型不含材料）
+            # 批次五横向泄露收敛：非 root 仅导出自身
+            if is_root:
+                rows = adb_q("SELECT name, permissions, hub_url, enabled, created_at,"
+                             " last_seen FROM managers ORDER BY name")
+            else:
+                rows = adb_q("SELECT name, permissions, hub_url, enabled, created_at,"
+                             " last_seen FROM managers WHERE name=?", (operator,))
             out = []
             for r in rows:
                 perms = manager_permissions(r["name"])

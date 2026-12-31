@@ -99,12 +99,33 @@ def audit_retention_cleanup():
     return n or 0
 
 
-def audit_since_cursor():
-    """audit 增量游标：本地 audit 最大 id。壳不实现对账端点时该字段被忽略。"""
-    rows = adb_q("SELECT MAX(id) AS m FROM audit")
-    if not rows or rows[0]["m"] is None:
-        return 0
-    return rows[0]["m"] or 0
+# D-v4-3-SEC 批次五：审计对账游标 {manager_name: last_pushed_id}（内存态，
+# agent 重启后归零重推——壳侧按 (manager_name, id) 幂等去重）。单一游标按
+# 纳管方维度推进：推送确认后由 uplink 推进 advance_audit_cursor。
+_AUDIT_PUSH_CURSOR = {}
+
+
+def audit_since_cursor(name=None):
+    """审计对账游标读取：指定纳管方返回其已推送水位；无记录返回 0（首轮全量）。"""
+    return _AUDIT_PUSH_CURSOR.get(name or "__global__", 0)
+
+
+def advance_audit_cursor(name, new_watermark):
+    """推送成功后推进游标（仅 uplink 调用；壳侧 200 确认才推进）。"""
+    _AUDIT_PUSH_CURSOR[name or "__global__"] = max(
+        int(new_watermark or 0), _AUDIT_PUSH_CURSOR.get(name or "__global__", 0))
+
+
+def audit_fetch_since(since_id, limit=200):
+    """按 id 游标取增量审计行（D-v4-3-SEC 批次五：/manager/* 提权操作
+    回传壳侧审计——心跳体 audit_since 游标 → 壳拉取落 gateway.db audit_log，
+    壳管理员对「权限扩散/纳管方增删改/rotate」不再失明）。
+    返回行 dict 列表（升序）。"""
+    limit = max(1, min(int(limit or 200), 500))
+    rows = adb_q("SELECT id, ts, manager_name, tool, command, result, duration_ms,"
+                 " client_ip, request_id FROM audit WHERE id > ? ORDER BY id ASC"
+                 " LIMIT ?", (int(since_id or 0), limit))
+    return [dict(r) for r in rows]
 
 
 def log_execution(source_ip, req_id, tool, command, result_desc):

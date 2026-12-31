@@ -76,6 +76,31 @@ def manager_heartbeat_one(row, miss_counter):
            (time.strftime("%Y-%m-%dT%H:%M:%S"), name))
     if data.get("reload") and isinstance(data.get("ops"), dict):
         apply_ops_config(data["ops"])
+    # D-v4-3-SEC 批次五（链8①）：心跳响应确认壳支持审计对账 → 推送增量行
+    # （壳侧落 gateway.db audit_log，管理员对 /manager/* 提权操作不再失明）。
+    # 推送体 audit_since=本纳管方水位；壳按 (manager_name, id) 幂等去重；
+    # 壳 200 确认后推进游标。
+    if data.get("audit_ack"):
+        try:
+            from .audit import audit_fetch_since, advance_audit_cursor
+            watermark = audit_since_cursor(name)
+            new_rows = audit_fetch_since(watermark)
+            if new_rows:
+                push_body = json.dumps({"hostname": socket.gethostname(),
+                                        "manager_name": name,
+                                        "audit_rows": new_rows,
+                                        "audit_since": watermark}).encode("utf-8")
+                push_req = urllib.request.Request(
+                    hub_url.rstrip("/") + "/heartbeat", data=push_body,
+                    method="POST",
+                    headers={"Content-Type": "application/json",
+                             "Authorization": f"Bearer {cred_plain}"})
+                with urllib.request.urlopen(push_req, timeout=10) as push_resp:
+                    presp = json.loads(push_resp.read().decode("utf-8") or "{}")
+                if presp.get("audit_ack"):
+                    advance_audit_cursor(name, new_rows[-1]["id"])
+        except Exception as e:
+            print(f"[WARN] [{name}] 审计对账推送失败（下轮重试）: {type(e).__name__}")
     return "ok"
 
 

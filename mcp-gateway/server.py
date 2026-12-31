@@ -74,22 +74,32 @@ def build_app(admin_instance=False) -> FastAPI:
 
     # ================= MCP SSE 端点（:8765）=================
 
-    def _extract_credentials(request: Request):
-        """从 header（Basic）或 ?auth= query 提取 (username, password)。"""
+    def _extract_credentials(request: Request, allow_query=True):
+        """从 header（Basic）或 ?auth= query 提取 (username, password)。
+
+        D-v4-3-SEC 批次五（P2-2 ?auth= 收窄）：query 凭据进 URL 会落浏览器
+        历史/中间代理日志/Referer。主路径保留 /sse（WorkBuddy mcp.json 方式 1
+        兼容）；/messages/ 每消息通道仅接受 Authorization 头（session_id 已在
+        URL 承担会话关联，凭据走头零额外成本）。
+        """
         cred = parse_basic_from_header(request.headers.get("Authorization"))
         if cred:
             return cred
-        auth_q = request.query_params.get("auth")
-        if auth_q:
-            return parse_basic_from_query(urllib.parse.unquote(auth_q))
+        if allow_query:
+            auth_q = request.query_params.get("auth")
+            if auth_q:
+                return parse_basic_from_query(urllib.parse.unquote(auth_q))
         return None
 
-    def _full_auth(request: Request):
-        """完整三要素鉴权（IP 前置 → bcrypt/enabled/锁定）。
+    async def _full_auth(request: Request):
+        """完整三要素鉴权（IP 前置 → bcrypt/enabled/锁定）。异步：IP_DENIED
+        恒定延迟用 await sleep（批次五 oracle 统一）。
 
         返回 (account_row|None, error_response|None)。IP 拒绝落审计不计锁定。
         """
-        cred = _extract_credentials(request)
+        cred = _extract_credentials(
+            request,
+            allow_query=getattr(request.state, "_allow_query_auth", True))
         client_ip = request.client.host if request.client else ""
         if cred is None:
             return None, (401, {"error": "AUTH_FAILED", "message": "缺少凭据"})
@@ -102,6 +112,12 @@ def build_app(admin_instance=False) -> FastAPI:
             if deny:
                 db.audit(username, client_ip, "connect", "SSE 连接", "hub", None,
                          "denied", rule_hit=deny["rule"])
+                # D-v4-3-SEC 批次五（P2-5 oracle 统一）：IP_DENIED 响应加恒定
+                # 200ms 延迟——与口令校验（bcrypt ~100ms）时序对齐，抑制「账户
+                # 存在（IP 先拒）vs 不存在（直落口令校验）」的响应时序枚举。
+                # 语义保留（403 IP_DENIED 合法诊断），仅抹平时序侧信道。
+                import asyncio as _aio
+                await _aio.sleep(0.2)
                 return None, (403, {"error": "IP_DENIED", "message": deny["message"]})
         result = verify_basic_credentials(username, password, client_ip)
         if not result.get("ok"):
@@ -116,9 +132,9 @@ def build_app(admin_instance=False) -> FastAPI:
         return {r["name"]: json.loads(r["permissions_json"])
                 for r in db.q("SELECT name, permissions_json FROM role_templates")}
 
-    def _sse_auth_or_401(request: Request):
+    async def _sse_auth_or_401(request: Request):
         """SSE 连接期鉴权；失败返回 (None, JSONResponse)。"""
-        account, err = _full_auth(request)
+        account, err = await _full_auth(request)
         if err is not None:
             from fastapi.responses import JSONResponse
             status, payload = err
@@ -127,7 +143,7 @@ def build_app(admin_instance=False) -> FastAPI:
 
     @app.get("/sse")
     async def sse_endpoint(request: Request):
-        account, errresp = _sse_auth_or_401(request)
+        account, errresp = await _sse_auth_or_401(request)
         if errresp is not None:
             return errresp
         # D-v4-3-SEC 批次四（P2 DoS）：并发连接上限
@@ -174,8 +190,14 @@ def build_app(admin_instance=False) -> FastAPI:
 
     @app.post("/messages/")
     async def messages_endpoint(request: Request):
-        """MCP 消息通道：每条 JSON-RPC 消息重验（Basic 双形式）。"""
-        account, err = _full_auth(request)
+        """MCP 消息通道：每条 JSON-RPC 消息重验。
+
+        D-v4-3-SEC 批次五（P2-2）：仅接受 Authorization 头（query ?auth= 已
+        收窄至 /sse 主路径）——messages 的 session_id 已承担会话关联，
+        凭据走头无额外成本，URL 泄露面（代理日志/Referer）收窄。
+        """
+        request.state._allow_query_auth = False
+        account, err = await _full_auth(request)
         if err is not None:
             status, payload = err
             from fastapi.responses import JSONResponse
