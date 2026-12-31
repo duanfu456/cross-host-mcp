@@ -52,7 +52,7 @@ def check(name, cond, detail=""):
 print("== 1. 代码编译 ==")
 compile_ok = True
 for f in ("server.py", "admin_api.py", "auth.py", "permissions.py", "interceptor.py",
-          "scheduler.py", "tools.py", "db.py", "config.py",
+          "scheduler.py", "tools.py", "db.py", "config.py", "agent_version.py",
           os.path.join("agent", "agent.py")):
     try:
         py_compile.compile(f, doraise=True)

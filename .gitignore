@@ -6,6 +6,8 @@ mcp-gateway/gateway.db*
 mcp-gateway/agent/agent.db*
 mcp-gateway/agent/agent.db-shm
 mcp-gateway/agent/agent.db-wal
+# 凭据恢复密钥（D-v4-3-SEC 批次三：库外密钥，绝不入库）
+mcp-gateway/hub_secret.key
 mcp-gateway/agent/jobs/
 mcp-gateway/agent/logs/
 mcp-gateway/hub_console.txt

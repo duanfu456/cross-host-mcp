@@ -110,7 +110,7 @@ python agent.py add-manager <纳管方名> --role full
 | 字段 | 必改 | 说明 |
 |---|---|---|
 | `listen_port` | 默认即可 | 9701;被占才改,需同步改防火墙规则 |
-| `path_boundary` | 建议 | 本机绝对路径红线,如 `["D:\\data"]`;空=不限 |
+| `path_boundary` | 建议 | **仅约束 fs_list/file_read/file_write 三端点与 exec 的 cwd 参数**（本机绝对路径红线,如 `["D:\\data"]`;空=不限）。⚠️ exec/job 的 **command 文本不受其约束**——命令能触达的路径由命令白名单+拦截器约束;exec 权限实际等价较高信任,请按账户模板分级控制 |
 | `command_blacklist` | 建议 | 本机命令黑名单,只放绝对红线(如 `"format "`);细粒度规则归壳 |
 | `tools` | 可选 | 声明自定义工具(path 必填,自定义项 desc 必填;内置项可覆盖 desc/timeout_s) |
 | `job_timeout_minutes` / `max_concurrent_jobs` / `heartbeat_interval_s` | 默认即可 | 120 分钟 / 3 个 / 30 秒 |

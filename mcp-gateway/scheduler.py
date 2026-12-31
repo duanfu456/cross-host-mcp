@@ -19,8 +19,10 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 
@@ -539,19 +541,57 @@ def remember_agent_token(hostname, token):
 
 
 # ---- 凭据混淆与恢复（D-v4-3：壳重启后 agent-local 派活缓存重建）----
+# D-v4-3-SEC 批次三（P2-1 升级）：密钥不再由 hostname+固定盐确定性派生（hostname
+# 可枚举、算法在源码内——DB+源码同拖即全还原），改为 **库外随机密钥文件**：
+#   hub_secret.key（与 gateway.db 同目录，base64 32 字节随机数）
+#   · 首次生成后持久复用；丢失 → 旧 token_enc 全部不可解（行退化为需重新 adopt）
+#   · 权限模型与 gateway.db 分离：单独删除/收紧该文件即可吊销全部恢复能力
+#   · 威胁模型：拿到 DB 还需再拿到 key 文件才能还原——两文件通常同目录，
+#     防护仍有限（诚实声明：等价"防肉眼直读+防 DB 单文件拖走"），真机密级
+#     场景应改 DPAPI/OS keychain（标准库无接口，留待升级）
 
-_ENC_KEY = None   # 进程级混淆密钥（首用时生成；见 _enc_key()）
+_ENC_KEY = None   # 进程级密钥缓存（见 _enc_key()）
+_ENC_KEY_FILE = None  # main() 设定：BASE/hub_secret.key
 
 
 def _enc_key():
-    """混淆密钥：机器 hostname + 固定盐派生（sha256）。DB 拖走者无本机 hostname
-    语境无法还原；壳本机进程恒可解。"""
+    """恢复密钥：库外文件随机 32 字节（无则生成落盘 0600 等价）。"""
     global _ENC_KEY
     if _ENC_KEY is None:
-        import socket
-        seed = f"chm-token-enc::{socket.gethostname().lower()}::v1"
-        _ENC_KEY = hashlib.sha256(seed.encode("utf-8")).digest()
+        if _ENC_KEY_FILE is None:
+            # 测试/未初始化场景兜底：退回 hostname 派生（旧语义）
+            import socket
+            seed = f"chm-token-enc::{socket.gethostname().lower()}::v1"
+            _ENC_KEY = hashlib.sha256(seed.encode("utf-8")).digest()
+            return _ENC_KEY
+        p = Path(_ENC_KEY_FILE)
+        try:
+            if p.exists():
+                raw = base64.b64decode(p.read_text(encoding="ascii").strip())
+                if len(raw) == 32:
+                    _ENC_KEY = raw
+                else:
+                    raise ValueError("key 文件长度异常")
+            else:
+                _ENC_KEY = secrets.token_bytes(32)
+                p.write_text(base64.b64encode(_ENC_KEY).decode("ascii"),
+                             encoding="ascii")
+                try:
+                    os.chmod(p, 0o600)
+                except OSError:
+                    pass  # Windows chmod 语义有限，尽力而为
+        except (OSError, ValueError):
+            # 读写失败兜底：退回 hostname 派生（旧语义，不阻断启动）
+            import socket
+            seed = f"chm-token-enc::{socket.gethostname().lower()}::v1"
+            _ENC_KEY = hashlib.sha256(seed.encode("utf-8")).digest()
     return _ENC_KEY
+
+
+def set_enc_key_file(path):
+    """main() 注入密钥文件路径（必须在 restore_token_cache() 之前调用）。"""
+    global _ENC_KEY_FILE
+    _ENC_KEY_FILE = str(path)
 
 
 def _enc_token(token):

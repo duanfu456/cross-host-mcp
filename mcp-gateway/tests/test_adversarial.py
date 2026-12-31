@@ -623,8 +623,11 @@ def phase_paths_cmds(host):
     ok("COMMAND_BLOCKED" not in t, "HIGH=allow 账户 HIGH 放行（到达执行）")
     enc = base64.b64encode("echo ENC_MARKER_9".encode("utf-16le")).decode()
     t = cli_exec(f"pwsh -enc {enc}")
-    ok("ENC_MARKER_9" in t,
-       "SPEC-GAP 记录: pwsh -enc base64 编码命令穿透三层（R3 承认的纵深边界，行为可预期不崩溃）")
+    # D-v4-3-SEC 批次一修复（原 SPEC-GAP 已收口）：-enc 编码形态已入 CRITICAL
+    # 拦截规则——此前 R3 承认的"编码穿透三层"纵深边界被关闭，预期 COMMAND_BLOCKED
+    ok("COMMAND_BLOCKED" in t and "ENC_MARKER_9" not in t,
+       "验证已修复: pwsh -enc 编码执行被 CRITICAL 拦截（原 SPEC-GAP 收口）",
+       f"t={t[:120]}")
     t = cli_exec("pwsh -Command \"$(echo echo) DOLLAR_MARKER_7\"")
     ok("DOLLAR_MARKER_7" in t,
        "R3 承认语义: $() 子表达式拼接命令穿透三层（净化仅参与匹配，执行不还原，行为可预期）")

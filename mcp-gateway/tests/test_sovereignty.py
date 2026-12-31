@@ -316,7 +316,8 @@ def start_hub(which="a"):
             except OSError:
                 pass
     for f in ("server.py", "db.py", "auth.py", "permissions.py", "interceptor.py",
-              "scheduler.py", "admin_api.py", "tunnels.py", "config.py", "tools.py"):
+              "scheduler.py", "admin_api.py", "tunnels.py", "config.py", "tools.py",
+              "agent_version.py"):
         src = BASE / f
         dst = B_DIR / f
         shutil.copy(src, dst)

@@ -372,9 +372,9 @@ class AgentHandler(BaseHTTPRequestHandler):
         # D-v4-3 R1：reauth 重注册通道已随注册协议删除——/ping 仅探测存活。
         # 壳重启后 token 缓存丢失的场景不存在（agent-local 凭据由壳持久化落库，
         # 壳侧审计/派活凭据不受壳重启影响；hub-issued 模式已废）。
-        self._send_json(200, {"ok": True, "hostname": socket.gethostname(),
-                              "os": f"{platform.system()} {platform.release()}",
-                              "version": AGENT_VERSION})
+        # D-v4-3-SEC 批次三（P2-5）：/ping 免凭据——剥离 hostname/os 回显，
+        # 仅保留 ok/version（防 LAN 侦察经 9701 直接枚举主机身份）。
+        self._send_json(200, {"ok": True, "version": AGENT_VERSION})
 
     # ---- /exec 同步执行 ----
 

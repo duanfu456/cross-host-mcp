@@ -1,7 +1,7 @@
 ﻿# -*- coding: utf-8 -*-
 """make_split_packages.py — 生成两个独立交付包:
-1. cross-host-mcp-hub-v3.3.0-<日期>.zip      管理端全量(部署到 hub 机)
-2. agent-win-v3.3.0-<日期>.zip               agent Windows 轻量包(agent.exe/agent.py
+1. cross-host-mcp-hub-v3.4.0-<日期>.zip      管理端全量(部署到 hub 机)
+2. agent-win-v3.4.0-<日期>.zip               agent Windows 轻量包(agent.exe/agent.py
                                               + config.json 模板 + start-agent.bat + 说明)
 3. agent-linux-v3.4.0-<日期>.zip             agent Linux 轻量包(源码 + 部署说明)
 

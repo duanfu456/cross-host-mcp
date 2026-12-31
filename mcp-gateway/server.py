@@ -204,10 +204,14 @@ def build_app(admin_instance=False) -> FastAPI:
         # D-v3-12：行不存在 → 404 unknown host（agent 侧 404×3 自愈依赖此形态；
         # 壳重建库后 agents 表空，若按"token 校验失败"回 401，agent 永远收不到
         # unknown host 信号，自愈链路死锁）。token 失配（行在、哈希不符）仍 401。
+        # D-v4-3-SEC 批次三（P2-3）：404/401 双路径各加恒定 80ms 延迟——抹平
+        # 响应时序差，抑制 hostname 枚举 oracle（合法心跳 30s 间隔不受影响）。
         row = db.q1("SELECT token_hash FROM agents WHERE hostname=?", (hostname,))
         if row is None:
+            await asyncio.sleep(0.08)
             return _raw_json(404, {"ok": False, "error": "unknown host"})
         if row["token_hash"] != scheduler._hash_token(bearer):
+            await asyncio.sleep(0.08)
             return _raw_json(401, {"ok": False, "error": "token 校验失败"})
         status, resp = await scheduler.heartbeat(payload,
                                                  request.client.host if request.client else "")
@@ -230,10 +234,12 @@ async def handle_mcp_message(msg, account, client_ip):
     username = account["username"]
 
     if method == "initialize":
+        # 版本单一来源：与壳版本横幅一致（D-v4-3-SEC 批次三 P2-9 元数据统一）
+        from agent_version import HUB_VERSION
         return {"jsonrpc": "2.0", "id": req_id, "result": {
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "cross-host-mcp", "version": "3.1.0"}}}
+            "serverInfo": {"name": "cross-host-mcp", "version": HUB_VERSION}}}
 
     if method == "notifications/initialized":
         return None
@@ -368,6 +374,9 @@ def main():
     db.init(db_path)
     # D-v4-3：壳启动恢复接入凭据缓存（agents.token_enc 解码回填——注册协议
     # 删除后无 reauth 自愈通道，agent-local 行壳重启后必须靠本恢复派活）
+    # D-v4-3-SEC 批次三：恢复密钥改库外文件 hub_secret.key（与 DB 同目录；
+    # 丢失 → token_enc 不可解 → 行退化为需重新 adopt——不阻断启动）
+    scheduler.set_enc_key_file(Path(db_path).parent / "hub_secret.key")
     scheduler.restore_token_cache()
 
     # 首启：admin 固定默认口令提示（用户决策 admin/Admin@123；老库不动）
@@ -381,7 +390,8 @@ def main():
         return f"{v}（自动,实际端口见启动完成输出）" if v == 0 else str(v)
 
     print("=" * 64)
-    print("cross-host-mcp 壳 v3.4（FastAPI/uvicorn）")
+    from agent_version import HUB_VERSION
+    print(f"cross-host-mcp 壳 v{HUB_VERSION}（FastAPI/uvicorn）")
     print(f"  MCP 端点   : {cfg.get('mcp_host')}:{_port_disp(mcp_port)}  （B 机接入）")
     print(f"  管理页     : http://127.0.0.1:{_port_disp(admin_port)}  （仅本机）")
     if admin_pwd is not None:

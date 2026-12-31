@@ -43,14 +43,23 @@ import scheduler
 
 
 # ---- session（内存态；8766 仅回环，重启失效可接受）----
+# D-v4-3-SEC 批次三（P2-4）：session 30 分钟 TTL + 访问滑动续期——此前登录一次
+# 终身有效直至壳重启/登出；TTL 后空闲会话自动失效（需重新登录）。
 
 _SESSIONS = {}  # {sid: {username, ts}}
+_SESSION_TTL_S = 30 * 60
 
 
 def _session_user(request):
+    import time as _t
     sid = request.cookies.get("wb_admin_session")
     if sid and sid in _SESSIONS:
-        return _SESSIONS[sid]["username"]
+        sess = _SESSIONS[sid]
+        if _t.time() - sess["ts"] > _SESSION_TTL_S:
+            _SESSIONS.pop(sid, None)   # 过期即回收
+            return None
+        sess["ts"] = _t.time()         # 滑动续期（活跃会话不中断）
+        return sess["username"]
     return None
 
 
