@@ -73,6 +73,7 @@ B 机接入看 **[docs/README-client.md](docs/README-client.md)**。
 |---|---|---|
 | [docs/README-hub.md](docs/README-hub.md) | hub 部署、防火墙、agent 收养、管理页页签、FAQ、回滚 | hub 机管理员 |
 | [docs/README-client.md](docs/README-client.md) | mcp.json 三种接入、工具速查、调用示例全流程、错误码速查、FAQ | B 机使用者 |
+| [docs/CLI-manual.md](docs/CLI-manual.md) | agent CLI 手册：init 引导/user 用户模板/add-manager/固定 k 口径 | 目标机机器主人 |
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | 验证报告:历轮断言矩阵与攻击式验证结论(v3.1.1 时点) | 验收方 |
 | [docs/spec/](docs/spec/) | 规格全文:proposal / design(含全部决策)/ tasks / 11 份 capability specs / 安全评审记录(均含 security-review) | 想了解设计与边界的人 |
 
