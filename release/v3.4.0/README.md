@@ -6,17 +6,20 @@
 
 | 包 | 内容 | 给谁 | 放到哪台机器 |
 |---|---|---|---|
-| `cross-host-mcp-hub-v3.4.0-20261231.zip` | 管理端全量：server 入口 + app/ 后端包 + web 管理页 + spec 文档 + 启停脚本（33 文件） | hub 机管理员 | hub 机（A 机/你的机器） |
+| `cross-host-mcp-hub-v3.4.0-20261231.zip` | 管理端全量：server 入口 + app/ 后端包 + web 管理页 + spec 文档 + 启停脚本（32 文件） | hub 机管理员 | hub 机（A 机/你的机器） |
 | `agent-win-v3.4.0-20261231.zip` | agent Windows 轻量包：agent.exe + agent.pyz + app/ + config 模板 + start-agent.bat（17 文件） | Windows 目标机主人 | 每台 Windows 目标机 |
 | `agent-linux-v3.4.0-20261231.zip` | agent Linux 轻量包：源码 + config 模板 + 部署说明（15 文件） | Linux 目标机主人 | 每台 Linux 目标机 |
 
 ## SHA256 校验（分发前核对，防传输损坏/调包）
 
 ```
-cross-host-mcp-hub-v3.4.0-20261231.zip  b3bb4133cf06a70e...
-agent-win-v3.4.0-20261231.zip           9e745674d3f201cf...
-agent-linux-v3.4.0-20261231.zip         a817f570ec358d2f...
+cross-host-mcp-hub-v3.4.0-20261231.zip  f435f1f8607dea22dcb621201ed943f0e996a6a1910ddf967d4b89ffef846e74
+agent-win-v3.4.0-20261231.zip           6b98fbbf93ad979af3a03cb4dbe34635145bc86c2fff12049979e06d325fa762
+agent-linux-v3.4.0-20261231.zip         e898f70e0eb61e7e85c390a4d2cb0625e614e3d358988148d7f76f9af9a86f4e
 ```
+
+> 重打说明：2026-12-31 由最新代码（git 4a45d1d，hub 目录化+app 包化+安全五批次）生成；
+> hub 包 32 文件（start-agent.bat 已归位 agent 包）。
 
 核对命令（Windows PowerShell）：
 `Get-FileHash <zip文件> -Algorithm SHA256`

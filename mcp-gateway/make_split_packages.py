@@ -19,9 +19,9 @@ import zipfile
 from datetime import date
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.dirname(BASE)
 STAMP = date.today().strftime("%Y%m%d")
 VER = "v3.4.0"
+OUT = os.path.join(os.path.dirname(BASE), "release", VER)  # 直接写 release/<ver>/ 分享目录
 
 SPEC = os.path.join(os.path.dirname(BASE), ".devforge", "spec", "archive",
                     "2026-12-30-cross-host-mcp-full")
