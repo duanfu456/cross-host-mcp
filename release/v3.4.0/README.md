@@ -13,15 +13,15 @@
 ## SHA256 校验（分发前核对，防传输损坏/调包）
 
 ```
-cross-host-mcp-hub-v3.4.0-20261231.zip  3a004abc6ca871ec733e4dd996954a36b9f1911c95593394d6b20c3883b8b9a4
-agent-win-v3.4.0-20261231.zip           b47d4a0b58cf8e704dd2d6f4a9ac3b4bb207b1ff5c44a109b05fbe84c0a4ba64
-agent-linux-v3.4.0-20261231.zip         0d9540256574054fefa5d46ce61dd8001472d885985911dafad3bfa503faa771
+cross-host-mcp-hub-v3.4.0-20261231.zip  2aa2360c63687966bd902727cbc79efff8a7264c34f02991a591aa649ac9cc17
+agent-win-v3.4.0-20261231.zip           b2462e8cae84916659895ddc35c2350e6028ce71c32dd51bae651ca5d0652fca
+agent-linux-v3.4.0-20261231.zip         d6ce8514b4b9affd9687fa82acd53841b84ad7018683c88f38aabde042733000
 ```
 
 > 重打说明：2026-12-31 由最新代码（D-v4-4 用户模板体系 + hub 首启自愈补丁
-> + 接入弹窗/双校验接线修复 + 接入单值口径）生成；hub 包 32 文件；agent 包含
-> users/ 4 内置用户模板（hub 接入按「文件名+k」对应）。接入凭据即模板 k
-> （固定 k 组同一值过两道校验；随机组填 add-manager 打印值）。
+> + 接入弹窗/双校验接线修复 + 接入单值口径 + 管理页六项优化）生成；hub 包
+> 32 文件；agent 包含 users/ 4 内置用户模板（hub 接入按「文件名+k」对应）。
+> 接入凭据即模板 k（固定 k 组同一值过两道校验；随机组填 add-manager 打印值）。
 > **首启自愈补丁**：hub/app/db.py 在连接前自动创建 db_path 父目录——发布包按安全
 > 口径不含 data/，此前首启会因父目录缺失报 `sqlite3.OperationalError: unable to
 > open database file`，现已修复（解压后直接 `python server.py` 即可）。

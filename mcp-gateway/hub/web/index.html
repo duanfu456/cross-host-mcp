@@ -217,7 +217,12 @@ async function api(method, path, body) {
   let data = {};
   try { data = await resp.json(); } catch (e) {}
   if (!resp.ok) {
-    if (resp.status === 403 && path !== '/api/login') { showLogin(); throw new Error('会话过期，请重新登录'); }
+    // 403 双语义区分（B1）：会话过期（后端 _require_auth 固定消息"session 过期"）
+    // 才踢回登录页；业务拒绝（adopt 组名/凭据不匹配、IP 白名单、423 门禁等）
+    // 同为 403——必须原样抛给调用方行内显示，误踢登录会打断操作流。
+    if (resp.status === 403 && path !== '/api/login' && (data.error || '').includes('session 过期')) {
+      showLogin(); throw new Error('会话过期，请重新登录');
+    }
     throw new Error(data.error || (data.message || ('HTTP ' + resp.status)));
   }
   return data;
@@ -232,8 +237,14 @@ function toast(msg, isErr) {
   t.textContent = msg; document.body.appendChild(t);
   setTimeout(() => t.remove(), 2600);
 }
-function dlgOpen(html) { $('#dlg-body').innerHTML = html; $('#dlg-mask').classList.add('show'); }
+function dlgOpen(html) {
+  $('#dlg-body').innerHTML = html; $('#dlg-mask').classList.add('show');
+}
 function dlgClose() { $('#dlg-mask').classList.remove('show'); }
+// E2：Esc 关闭弹窗（仅弹窗打开时响应；登录页/主界面无弹窗时无副作用）
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $('#dlg-mask').classList.contains('show')) dlgClose();
+});
 
 /* ================= 登录 ================= */
 let lockTimer = null;
@@ -264,7 +275,7 @@ function startLockCountdown(sec) {
   };
   tick(); lockTimer = setInterval(tick, 1000);
 }
-async function doLogout() { clearInterval(TUN_TIMER); try { await api('POST', '/api/logout', {}); } catch (_) {} showLogin(); }
+async function doLogout() { clearInterval(TUN_TIMER); clearInterval(AG_TIMER); try { await api('POST', '/api/logout', {}); } catch (_) {} showLogin(); }
 function showLogin() { $('#s-main').classList.remove('active'); $('#s-login').classList.add('active'); }
 async function showMain() {
   $('#s-login').classList.remove('active'); $('#s-main').classList.add('active');
@@ -277,8 +288,12 @@ async function showMain() {
 function dlgChangePwd() {
   dlgOpen(`<h3>修改我的口令</h3>
     <div class="fld"><label>旧口令</label><input class="mono" type="password" id="pw-old" autocomplete="current-password"></div>
-    <div class="fld"><label>新口令（长度≥8）</label><input class="mono" type="password" id="pw-new" autocomplete="new-password"></div>
-    <div class="fld"><label>确认新口令</label><input class="mono" type="password" id="pw-new2" autocomplete="new-password"></div>
+    <div class="fld"><label>新口令（长度≥8）</label>
+      <div class="pwd-wrap"><input class="mono" type="password" id="pw-new" autocomplete="new-password">
+        <button class="eye" type="button" tabindex="-1" onclick="pwdEye('#pw-new', this)">👁</button></div></div>
+    <div class="fld"><label>确认新口令</label>
+      <div class="pwd-wrap"><input class="mono" type="password" id="pw-new2" autocomplete="new-password">
+        <button class="eye" type="button" tabindex="-1" onclick="pwdEye('#pw-new2', this)">👁</button></div></div>
     <div class="dlg-err" id="pw-err"></div>
     <div class="btn-row"><button class="btn-cancel" onclick="dlgClose()">取消</button>
       <button class="btn-ok" onclick="submitChangePwd()">确 定</button></div>`);
@@ -296,7 +311,7 @@ async function submitChangePwd() {
 /* ================= 页面路由 ================= */
 function goto(page) {
   PAGE = page;
-  if (page !== 'hosts') clearInterval(TUN_TIMER);   // 离开目标机页：停活动隧道轮询
+  if (page !== 'hosts') { clearInterval(TUN_TIMER); clearInterval(AG_TIMER); }   // 离开目标机页：停活动隧道/状态轮询
   document.querySelectorAll('#s-main .nav').forEach(n => n.classList.toggle('active', n.dataset.page === page));
   const root = $('#page-root');
   root.innerHTML = '<div style="color:var(--gray);font-size:13px;padding:24px">加载中…</div>';
@@ -366,7 +381,9 @@ function dlgNewAccount() {
   const hostOpts = CACHE_AGENTS.map(a => `<option value="${esc(a.hostname)}">${esc(a.hostname)}</option>`).join('');
   dlgOpen(`<h3>新建账户</h3>
     <div class="fld"><label>用户名</label><input class="mono" id="na-user"></div>
-    <div class="fld"><label>口令</label><input class="mono" type="password" id="na-pass"></div>
+    <div class="fld"><label>口令</label>
+      <div class="pwd-wrap"><input class="mono" type="password" id="na-pass">
+        <button class="eye" type="button" tabindex="-1" onclick="pwdEye('#na-pass', this)">👁</button></div></div>
     <div class="fld"><label>角色组（权限随组，无需逐项配置）</label>
       <select class="sel" id="na-role" style="height:36px;width:100%">${opts}</select></div>
     <div class="fld" id="na-hosts-fld" style="display:none"><label>主机白名单（该模板建议填写）</label>
@@ -401,7 +418,7 @@ async function gotoPerm(id, name) {
   PERM_ACCT = {id, name};
   PAGE = 'perm';
   document.querySelectorAll('#s-main .nav').forEach(n => n.classList.remove('active'));
-  goto(id);
+  goto('perm');   // B2 修复：此前 goto(id) 传账户数字 id，renderers 查不到兜底回账户列表，权限编辑页永远不可达
 }
 async function pagePerm() {
   if (!PERM_ACCT) { goto('accounts'); return; }
@@ -710,20 +727,26 @@ async function pageAudit() {
         <label class="ck-inline"><input type="checkbox" class="au-st" value="denied" checked> denied</label>
         <label class="ck-inline"><input type="checkbox" class="au-st" value="blocked" checked> blocked</label>
         <label class="ck-inline"><input type="checkbox" class="au-st" value="error" checked> error</label>
-        <span class="flab" style="margin-left:8px">从</span><input id="au-from" placeholder="2026-12-28T00:00" style="width:150px" class="mono">
-        <span class="flab">至</span><input id="au-to" placeholder="2026-12-28T23:59" style="width:150px" class="mono">
+        <span class="flab" style="margin-left:8px">从(UTC)</span><input id="au-from" placeholder="2026-12-28T00:00" style="width:150px" class="mono">
+        <span class="flab">至(UTC)</span><input id="au-to" placeholder="2026-12-28T23:59" style="width:150px" class="mono">
         <button class="btn-primary" style="height:32px" onclick="AUDIT_PAGE=0;queryAudit()">查 询</button>
       </div>
     </div>
     <div class="table" id="au-table"><div class="trow"><div class="tc" style="color:var(--gray)">请点击查询</div></div></div>`;
 }
-async function queryAudit() {
+function buildAuditParams(limit, offset) {
+  // B3：审计查询与 CSV 导出共用同一过滤参数构造（此前导出丢过滤器，
+  // 导出的永远是未过滤前 500 条，与查询结果口径不一致）
   const params = new URLSearchParams();
   const map = {username: '#au-user', client_ip: '#au-ip', tool: '#au-tool', host: '#au-host', job_id: '#au-job', from: '#au-from', to: '#au-to'};
-  for (const [k, sel] of Object.entries(map)) { const v = $(sel).value.trim(); if (v) params.set(k, v); }
+  for (const [k, sel] of Object.entries(map)) { const v = $(sel)?.value.trim(); if (v) params.set(k, v); }
   const sts = Array.from(document.querySelectorAll('.au-st:checked')).map(c => c.value);
   if (sts.length && sts.length < 4) params.set('status', sts.join(','));
-  params.set('limit', 50); params.set('offset', AUDIT_PAGE * 50);
+  params.set('limit', limit); params.set('offset', offset);
+  return params;
+}
+async function queryAudit() {
+  const params = buildAuditParams(50, AUDIT_PAGE * 50);
   const d = await api('GET', '/api/audit?' + params.toString());
   const rows = d.items.map(it => `<div class="audit-row" onclick="this.classList.toggle('open')">
     <div class="a-main">
@@ -765,8 +788,8 @@ async function submitPurge() {
   } catch (e) { $('#pg-err').textContent = e.message; }
 }
 async function exportCsv() {
-  // 同过滤参数拉全量（上限 500）导出
-  const params = new URLSearchParams({limit: 500, offset: 0});
+  // 同过滤参数拉全量（上限 500）导出——与查询共用 buildAuditParams（B3）
+  const params = buildAuditParams(500, 0);
   const d = await api('GET', '/api/audit?' + params.toString());
   const head = 'id,ts,username,client_ip,tool_name,target_host,job_id,result_status,rule_hit,error_message,duration_ms,command_line';
   const lines = d.items.map(it => [it.id, it.ts, it.username, it.client_ip, it.tool_name, it.target_host, it.job_id, it.result_status, it.rule_hit, it.error_message, it.duration_ms, it.command_line]
@@ -778,6 +801,7 @@ async function exportCsv() {
 
 /* ================= 目标机 ================= */
 let TUN_TIMER = null;   // 活动隧道 10s 轮询句柄（离开页签时清除）
+let AG_TIMER = null;    // agents 状态 30s 轮询句柄（E1：offline 转换自动可见）
 async function pageHosts() {
   const d = await api('GET', '/api/agents');
   CACHE_AGENTS = d.agents;
@@ -828,7 +852,10 @@ async function pageHosts() {
     <div class="table" id="tun-table"><div class="trow"><div class="tc" style="color:var(--gray)">加载中…</div></div></div>`;
   await refreshTunnels();
   clearInterval(TUN_TIMER);
+  clearInterval(AG_TIMER);
   TUN_TIMER = setInterval(refreshTunnels, 10000);
+  // E1：agents 心跳状态 30s 自动刷新（offline 转换无需手动刷新页面可见）
+  AG_TIMER = setInterval(() => { if (PAGE === 'hosts') pageHosts(); }, 30000);
 }
 /* 通用密码显隐眼睛开关 */
 function pwdEye(inputId, btn) {
