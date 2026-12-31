@@ -29,6 +29,9 @@ def ok(cond, name):
     print(f"  ok  {name}")
 
 
+_last_resp = {}  # 最近一次 /fs/write 响应（失败证据定位用）
+
+
 def http(method, path, body=None, token=None, timeout=30):
     headers = {}
     if token:
@@ -91,10 +94,18 @@ def main():
     st, d = http("POST", "/fs/list", {"path": r"C:\Windows"}, token=tok)
     ok(st == 403 and d.get("recheck"), "路径越界拒绝（path_boundary 外）")
     test_path = base + r"\_e2e_test_file.txt"
+    # 幂等清理：上轮写入的残留文件会让本轮首写撞 EXISTS_NO_OVERWRITE
+    # （run_matrix 自动清理清单不含此文件——测试自身保证可重复执行）
+    try:
+        os.remove(test_path)
+    except OSError:
+        pass
     st, d = http("POST", "/fs/write", {"path": test_path,
                                        "content_base64": base64.b64encode("你好e2e".encode()).decode(),
                                        "overwrite": False}, token=tok)
-    ok(st == 200 and d["written_bytes"] > 0, "fs/write 成功（返回字节数）")
+    _last_resp["fs/write"] = (st, d)
+    ok(st == 200 and d["written_bytes"] > 0,
+       f"fs/write 成功（返回字节数）——响应: st={st} d={json.dumps(d, ensure_ascii=False)[:150]}")
     st, d = http("POST", "/fs/write", {"path": test_path, "content_base64": "eA==",
                                        "overwrite": False}, token=tok)
     ok(st == 400 and d.get("error") == "EXISTS_NO_OVERWRITE", "默认不覆盖（EXISTS_NO_OVERWRITE）")

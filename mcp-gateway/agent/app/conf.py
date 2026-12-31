@@ -50,11 +50,85 @@ def _python_exe():
     return sys.executable
 
 
+# D-v4-3-SEC-UX（init 引导）：三处共用的缺省默认表——服务模式 FATAL 前的
+# 引导生成、CLI 静默加载、init 命令生成均以此为准（单一事实来源）。
+_DEFAULT_CONFIG = {
+    "listen_port": 9701,
+    "path_boundary": [],
+    "command_blacklist": [],
+    "job_timeout_minutes": 120,
+    "max_concurrent_jobs": 3,
+    "heartbeat_interval_s": 30,
+    "audit_retention_days": 90,
+    "tools_disclose": "all",
+}
+
+
+def generate_default_config(path_boundary=None, command_blacklist=None):
+    """init 引导生成缺省 config（真实探测 python 路径+desc；D-v4-3-SEC-UX）。"""
+    cfg = dict(_DEFAULT_CONFIG)
+    if path_boundary:
+        cfg["path_boundary"] = path_boundary
+    if command_blacklist:
+        cfg["command_blacklist"] = command_blacklist
+    py_exe = _python_exe()
+    if py_exe:
+        cfg["tools"] = {"python": {
+            "path": py_exe,
+            "desc": "Python 解释器（init 自动探测）",
+        }}
+    return cfg
+
+
+
+def _init_config_interactive():
+    """首次配置引导（D-v4-3-SEC-UX）：五问全带默认值，回车即过；
+    python 路径自动探测（_python_exe）；生成后原子落盘。"""
+    def _ask(prompt, default):
+        try:
+            v = input(f"{prompt} [{default}]: ").strip()
+            return v or default
+        except (EOFError, KeyboardInterrupt):
+            print("\n[退出] 引导中断（未写任何文件）")
+            sys.exit(1)
+
+    port = _ask("① 监听端口", "9701")
+    try:
+        port = int(port)
+        assert 1 <= port <= 65535
+    except (ValueError, AssertionError):
+        print("[FATAL] 端口非法（1-65535）")
+        sys.exit(1)
+    boundary_raw = _ask("② path_boundary 文件红线（逗号分隔绝对路径，空=不限）",
+                        "C:////agent-data" if os.name == "nt" else "/opt/agent-data")
+    boundary = [p.strip() for p in boundary_raw.split(",") if p.strip()]
+    blacklist_raw = _ask("③ 命令黑名单（逗号分隔）",
+                         "format , reg delete, shutdown" if os.name == "nt"
+                         else "mkfs, dd of=/dev/, shutdown, reboot")
+    blacklist = [b.strip() for b in blacklist_raw.split(",") if b.strip()]
+    retention = _ask("④ 审计留存天数", "90")
+    try:
+        retention = max(1, int(retention))
+    except ValueError:
+        retention = 90
+    cfg = generate_default_config(path_boundary=boundary,
+                                  command_blacklist=blacklist)
+    cfg["listen_port"] = port
+    cfg["audit_retention_days"] = retention
+    global CFG
+    CFG = cfg
+    _persist_config()
+    py = (cfg.get("tools") or {}).get("python", {}).get("path", "（未探测到）")
+    print(f"[OK] 已生成: 端口={port} 红线={boundary or '不限'} "
+          f"黑名单={len(blacklist)} 条 留存={retention} 天 python={py}")
+
 def load_config():
     global CFG
     if not CONFIG_PATH.exists():
-        print(f"[FATAL] 缺少配置文件: {CONFIG_PATH}")
-        sys.exit(1)
+        # D-v4-3-SEC-UX：无 config → 引导模式（交互生成缺省 config 再启动）
+        print(f"[i] 未检测到 config.json——进入首次配置引导（回车=默认值，Ctrl+C 退出）")
+        _init_config_interactive()
+        print(f"[OK] config.json 已生成: {CONFIG_PATH}")
     # utf-8-sig：容忍记事本/PowerShell 写出的 BOM 头
     with open(CONFIG_PATH, "r", encoding="utf-8-sig") as f:
         CFG = json.load(f)
@@ -159,9 +233,13 @@ def load_config_quiet():
     return CFG
 
 
-def _persist_config():
-    """config.json 原子写回（临时文件 + 替换，防半写损坏）。"""
-    persist = {k: v for k, v in CFG.items() if not k.startswith("_")}
+def _persist_config(cfg=None):
+    """config.json 原子写回（临时文件 + 替换，防半写损坏）。
+
+    cfg=None 时写 conf.CFG（模块内常规路径）；显式传 cfg 供跨模块调用方
+    （cli _cli_init）写入其构造的配置——cli 与 conf 是不同模块全局命名空间。"""
+    src = cfg if cfg is not None else CFG
+    persist = {k: v for k, v in src.items() if not k.startswith("_")}
     tmp = CONFIG_PATH.with_suffix(".json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(persist, f, ensure_ascii=False, indent=2)

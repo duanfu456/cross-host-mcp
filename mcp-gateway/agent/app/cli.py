@@ -6,6 +6,7 @@ runner ← uplink ← api ← cli，cli 是终点，禁止任何模块反向 imp
 全局单例写入全部经归属模块访问函数（CFG_HUB_DATA_HOST 经 runner.set_hub_data_host、
 _MGR_CRED_PLAIN 经 cred.cache_manager_credential）。"""
 import json
+import os
 import sys
 import threading
 import time
@@ -15,8 +16,9 @@ from http.server import ThreadingHTTPServer
 from . import AGENT_VERSION
 from .api import AgentHandler
 from .audit import log_execution
-from .conf import (JOBS_DIR, LOGS_DIR, get_config, load_config,
-                   load_config_quiet, bootstrap_cred_ttl_guard)
+from .conf import (JOBS_DIR, LOGS_DIR, CONFIG_PATH, get_config, load_config,
+                   load_config_quiet, bootstrap_cred_ttl_guard,
+                   generate_default_config, _persist_config)
 from .cred import cache_manager_credential
 from .policy import _validate_ops_value
 from .runner import (detect_capabilities, recover_jobs_on_startup,
@@ -91,6 +93,52 @@ def mgr_role_template(role):
     return _tpl(role)
 
 
+
+def _cli_init(argv):
+    """init 子命令（D-v4-3-SEC-UX）：首次配置引导。
+    交互形态：python agent.py init
+    非交互：python agent.py init --port 9701 --boundary "C:////data,C:////logs" \
+            --blacklist "format , shutdown" --retention 90
+    config.json 已存在时拒绝覆盖（--force 覆写）。"""
+    import shutil as _sh
+    if CONFIG_PATH.exists() and "--force" not in argv:
+        print(f"[i] config.json 已存在: {CONFIG_PATH}")
+        print("    如需重新生成：删除该文件后重跑 init，或加 --force 覆写")
+        return
+    def _arg(name, default=None):
+        if name in argv:
+            i = argv.index(name)
+            if i + 1 < len(argv):
+                return argv[i + 1]
+        return default
+    force = "--force" in argv
+    port = _arg("--port", "9701")
+    boundary_raw = _arg("--boundary",
+                        "C:////agent-data" if os.name == "nt" else "/opt/agent-data")
+    blacklist_raw = _arg("--blacklist",
+                         "format , reg delete, shutdown" if os.name == "nt"
+                         else "mkfs, dd of=/dev/, shutdown, reboot")
+    retention = _arg("--retention", "90")
+    try:
+        port = int(port); assert 1 <= port <= 65535
+        retention = max(1, int(retention))
+    except (ValueError, AssertionError):
+        print("[FATAL] --port 须为 1-65535 整数；--retention 须为正整数")
+        sys.exit(1)
+    boundary = [p.strip() for p in str(boundary_raw).split(",") if p.strip()]
+    blacklist = [b.strip() for b in str(blacklist_raw).split(",") if b.strip()]
+    cfg = generate_default_config(path_boundary=boundary,
+                                  command_blacklist=blacklist)
+    cfg["listen_port"] = port
+    cfg["audit_retention_days"] = retention
+    _persist_config(cfg)  # 显式传 cfg（cli 与 conf 全局命名空间隔离）
+    py = (cfg.get("tools") or {}).get("python", {}).get("path", "（未探测到）")
+    print(f"[OK] config.json 已生成: {CONFIG_PATH}")
+    print(f"     端口={port} 红线={boundary or '不限'} 黑名单={len(blacklist)} 条 "
+          f"留存={retention} 天 python={py}")
+    print("     下一步: python agent.py add-manager <名称> --role full 生成接入凭据")
+
+
 def main():
     # v4 CLI 子命令分派（spec R2）：python agent.py add-manager <name>
     if len(sys.argv) > 1 and sys.argv[1] == "add-manager":
@@ -101,8 +149,15 @@ def main():
         print(f"cross-host-mcp agent v{AGENT_VERSION}（纯标准库）")
         return
     if len(sys.argv) > 1 and sys.argv[1] == "--help":
-        print("用法: python agent.py [add-manager <name> | --version | --help]")
-        print("  （无参数 = 启动 agent 服务）")
+        print("用法: python agent.py [add-manager <name> | init | --version | --help]")
+        print("  add-manager <name> [--role readonly|ops|full] [--hub-url <url>]")
+        print("                    生成纳管方凭据（打印一次）")
+        print("  init              首次配置引导（无 config 时服务启动也会自动进入；"
+              "非交互形态见 init --noninteractive）")
+        print("  （无参数 = 启动 agent 服务；无 config 自动进入引导）")
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "init":
+        _cli_init(sys.argv[2:])
         return
     print(f"cross-host-mcp agent v{AGENT_VERSION}（纯标准库）")
     load_config()
