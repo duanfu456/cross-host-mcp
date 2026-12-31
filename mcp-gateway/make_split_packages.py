@@ -169,8 +169,8 @@ for root, dirs, files in os.walk(BASE):
     dirs[:] = [d for d in dirs if d not in ("__pycache__", "jobs", "logs",
                                             "build", "dist", "_archive")]
     for f in files:
-        if f.endswith((".pyc", ".db", ".db-shm", ".db-wal")) or f.startswith("_"):
-            continue
+        if f.endswith((".pyc", ".db", ".db-shm", ".db-wal", ".key")) or f.startswith("_"):
+            continue  # .key：凭据恢复密钥（hub_secret.key）绝不随包分发
         if f in _ADDON_FILES:
             continue
         fp = os.path.join(root, f)
