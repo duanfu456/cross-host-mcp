@@ -256,6 +256,17 @@ def main():
                                   hn, "127.0.0.1", manager_name="fixed.json")
     ok(st == 200 and resp.get("ok"), f"adopt 固定k组（文件名+k 全对）→ 200（实际 {st} {resp}）")
 
+    # ①b 短名口径（用户定案）：写短名 fixed（不带 .json）同样接入成功，
+    # 且落表值与带后缀写法一致（去后缀统一短名）——先删 ① 落的行再试
+    hdb.ex("DELETE FROM agents WHERE hostname=? AND manager_name IN ('fixed','fixed.json')", (hn,))
+    st1b, resp1b = hsched.adopt_agent(agent_url_t, "fixed", "fixed-k-12345",
+                                      hn, "127.0.0.1", manager_name="fixed")
+    ok(st1b == 200 and resp1b.get("ok"),
+       f"adopt 短名写法（fixed，不带 .json）→ 200（实际 {st1b} {resp1b}）")
+    _row_short = hdb.q1("SELECT manager_name FROM agents WHERE hostname=?", (hn,))
+    ok(_row_short and _row_short["manager_name"] == "fixed",
+       "短名写法落表 manager_name=fixed（去后缀统一）")
+
     # ② 错 k（same 组名，k 错）→ 403 组名或 k 不匹配
     st2, resp2 = hsched.adopt_agent(agent_url_t, "fixed.json", "WRONG-K-999",
                                     hn + "2", "127.0.0.1", manager_name="fixed.json")
@@ -271,8 +282,8 @@ def main():
                                     hn, "127.0.0.1", manager_name="readonly.json")
     ok(st4 in (400, 403), f"readonly 组（k 不匹配 agent 侧哈希）→ 拒绝（实际 {st4}）")
     rows = hdb.q("SELECT hostname, manager_name FROM agents WHERE hostname=?", (hn,))
-    ok(len(rows) >= 1 and rows[0]["manager_name"] == "fixed.json",
-       "agents 行带 manager_name（文件名）")
+    ok(len(rows) >= 1 and rows[0]["manager_name"] == "fixed",
+       "agents 行带 manager_name（短名口径，去 .json 后缀）")
 
     # ⑤ 存量迁移语义：无组行 manager_name=default
     hdb.ex("INSERT INTO agents(hostname, os, capabilities_json, token_hash,"
@@ -305,10 +316,14 @@ def main():
        "双校验仅对模板来源凭据生效（CLI 直建纳管方 template_source=None 跳过）")
     ok("k" not in _inspect.signature(hsched.adopt_agent).parameters,
        "adopt_agent 签名无 k 形参（单值口径）")
-    # agents 表当前行组名核对（与 ① adopt 产物一致）
+    ok("endswith(\".json\")" in _sched_src,
+       "adopt_agent 短名规范化（manager_name 去 .json 后缀落表）")
+    ok("tpl_source_short" in _sched_src,
+       "whoami 组名比对按短名对齐（template_source 去后缀）")
+    # agents 表当前行组名核对（与 ①b 短名 adopt 产物一致）
     _rows_now = hdb.q("SELECT DISTINCT manager_name FROM agents WHERE auth_mode='agent-local'")
-    ok(any(r["manager_name"] == "fixed.json" for r in _rows_now),
-       "UI/直调路径落表 manager_name=fixed.json 可查")
+    ok(any(r["manager_name"] == "fixed" for r in _rows_now),
+       "UI/直调路径落表 manager_name=fixed（短名）可查")
 
     proc2.kill(); proc2.wait(timeout=10)
     shutil.rmtree(hub_tmp, ignore_errors=True)

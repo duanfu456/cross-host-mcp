@@ -184,6 +184,10 @@ def adopt_agent(agent_url, name, cred, hostname, client_ip="", manager_name="def
     D-v4-4 单值口径（用户定案）：接入凭据 cred 即模板 k——固定 k 组
     add-manager 按模板 k 签发凭据，同一值过两道校验（agent 鉴权 + whoami
     对账）；随机组模板 k=None，cred=add-manager 打印值，k 半边自然跳过。
+
+    短名口径（用户定案）：manager_name 落表统一去 .json 后缀（ops.json →
+    ops）——用户直接写名字即可，带后缀写法同样接受（规范化后同值）；避免
+    同组因两种写法被当成两条记录重复接入。
     """
     agent_url = (agent_url or "").strip().rstrip("/")
     name = (name or "").strip()
@@ -193,6 +197,11 @@ def adopt_agent(agent_url, name, cred, hostname, client_ip="", manager_name="def
         return 400, {"ok": False, "error": "agent_url/name/cred/hostname 必填"}
     if not agent_url.startswith(("http://", "https://")):
         return 400, {"ok": False, "error": "agent_url 必须为 http(s) URL"}
+    # 短名规范化：ops.json / ops → 统一 ops（default 保留字不动）
+    if manager_name and manager_name != "default":
+        manager_name = manager_name[:-5] if manager_name.lower().endswith(".json") \
+            else manager_name
+    name = name[:-5] if name.lower().endswith(".json") else name
     # D-v4-4：唯一键 (hostname, manager_name)——同机不同组可分别接入
     if db.q1("SELECT id FROM agents WHERE hostname=? AND manager_name=?",
              (hostname, manager_name)):
@@ -236,8 +245,8 @@ def adopt_agent(agent_url, name, cred, hostname, client_ip="", manager_name="def
     if r2.status_code != 200:
         return 400, {"ok": False, "error": f"凭据试调用失败: HTTP {r2.status_code}"}
     # ②b D-v4-4 双校验：/manager/whoami 比对组名（template_source）与 k
-    # ——提交的 manager_name（users/ 文件名含后缀）与 k 必须与 agent 侧
-    # 模板完全对应（任一不过 403「组名或 k 不匹配」，不区分哪项防枚举）
+    # ——whoami 返回的 template_source 是 agent 侧模板文件名（含 .json），
+    # hub 侧 manager_name 已按短名口径规范化：双方去后缀后比对
     try:
         with httpx.Client(timeout=AGENT_CTRL_TIMEOUT_S, trust_env=False) as c:
             r3 = c.post(f"{agent_url}/manager/whoami", json={},
@@ -247,19 +256,24 @@ def adopt_agent(agent_url, name, cred, hostname, client_ip="", manager_name="def
     who = r3.json() if r3.status_code == 200 and         isinstance(r3.json(), dict) else {}
     tpl_source = who.get("template_source")
     tpl_k = who.get("k")
+    # 短名比对：template_source(ops.json) vs manager_name(ops) 去后缀对齐
+    tpl_source_short = (tpl_source[:-5]
+                        if isinstance(tpl_source, str) and tpl_source.lower().endswith(".json")
+                        else tpl_source)
     # D-v4-4 单值口径双校验：cred 即模板 k——固定 k 组 cred 应等于模板 k
     # 明文（对应性被破坏=模板改过 k/接错组）；随机组 tpl_k=None，k 半边
     # 跳过只比组名。门控 tpl_source is not None：CLI 直建纳管方无模板
     # 对应关系，组名/k 无从比对——跳过，维持旧行为。
     k_mismatch = tpl_k is not None and tpl_k != cred
     if manager_name != "default" and tpl_source is not None and (
-            tpl_source != manager_name or k_mismatch):
+            tpl_source_short != manager_name or k_mismatch):
         db.audit("system", client_ip, "agent_adopt",
                  f"接入被拒（组名或 k 不匹配）: {hostname}/{manager_name}",
                  hostname, None, "denied", rule_hit="GROUP_K_MISMATCH")
         return 403, {"ok": False,
-                     "error": "组名或 k 不匹配：manager_name 与 k 必须与 agent 侧"
-                              " users/ 模板文件完全对应（文件名含后缀）"}
+                     "error": "组名或 k 不匹配：manager_name 必须与 agent 侧"
+                              " users/ 模板文件对应（写短名如 ops，或文件名"
+                              " ops.json 均可）；cred 必须为该模板签发的凭据"}
     # ③ 落表（auth_mode='agent-local'；派活 Bearer=纳管方凭据，协议不变）
     agent_id = db.ins("INSERT INTO agents(hostname, os, capabilities_json,"
                       " token_hash, agent_url, registered_at, last_heartbeat,"
