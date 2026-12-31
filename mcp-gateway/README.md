@@ -28,7 +28,7 @@ B 机 WorkBuddy ──(SSE+Basic, 18765)──► 壳(hub 机)──(HTTP+Bearer
 
 ## 快速开始(5 步)
 
-1. **hub 机装壳**:`pip install -r requirements.txt` → `cd hub` 后
+1. **hub 机装壳**:`cd hub` → `pip install -r requirements.txt` →
    `python server.py`（或双击 `hub/start_hub.pyw`）,
    首启默认凭据 admin / Admin@123(★ 登录后立即在侧栏「改密」修改);
 2. **目标机装 agent**:拷 `agent/`(agent.py+app/ 或 agent.pyz)到目标机,
@@ -51,6 +51,22 @@ B 机接入看 **[docs/README-client.md](docs/README-client.md)**。
 `proc_exec`(同步执行 ≤120s)/ `proc_start`+`proc_status`(异步作业:启动→增量日志
 轮询→终态/取消)/ `http_fetch`(目标机本机 HTTP)/ `tcp_tunnel`(动态反向隧道)。
 
+## 安全基线(D-v4-3-SEC 五批次加固,2026-12-31)
+
+评审(多维评审+对抗审计双路,总分 70)发现的 P0×2+P1×8+P2×10 已全部修复,
+591 项断言回归全绿:
+
+- **管理面物理隔离**:管理 API+前端仅绑 `127.0.0.1:18766`,对外 18765 无
+  `/api` 路由(天然 404);`/api/login` 仅 admin-cli 角色可登录
+- **agent 管理面**:`/manager/login` 5 次锁 60s;Bearer 鉴权 401 线性退避
+  (免凭据 pbkdf2 放大 DoS 钳制);非 root 纳管方仅可见自身审计/配置
+- **首启强制改密**:admin 默认口令未改前管理端点 423(仅放行改密/登出)
+- **编码执行拦截**:pwsh -enc / python -c / bash -c / base64 解码等
+  编码形态入 CRITICAL 拦截(HIGH=allow 账户同样拦)
+- **凭据恢复**:库外密钥文件 `hub_secret.key`(与 DB 分离,DB+源码同拖
+  不可还原);审计增量对账回传壳侧(/manager/* 提权操作可见)
+- **作业归属**:proc_status 按账户归属校验,横向读取他人作业封死
+
 ## 文档导航
 
 | 文档 | 内容 | 给谁看 |
@@ -58,7 +74,7 @@ B 机接入看 **[docs/README-client.md](docs/README-client.md)**。
 | [docs/README-hub.md](docs/README-hub.md) | hub 部署、防火墙、agent 收养、管理页页签、FAQ、回滚 | hub 机管理员 |
 | [docs/README-client.md](docs/README-client.md) | mcp.json 三种接入、工具速查、调用示例全流程、错误码速查、FAQ | B 机使用者 |
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | 验证报告:历轮断言矩阵与攻击式验证结论(v3.1.1 时点) | 验收方 |
-| [docs/spec/](docs/spec/) | 规格全文:proposal / design(含全部决策)/ tasks / capability specs | 想了解设计与边界的人 |
+| [docs/spec/](docs/spec/) | 规格全文:proposal / design(含全部决策)/ tasks / 11 份 capability specs / 安全评审记录(均含 security-review) | 想了解设计与边界的人 |
 
 ## 目录结构(速览,D-v4-3-SEC 重组后:hub/agent 两个部署单元)
 
@@ -109,6 +125,11 @@ mcp-gateway/
 **每用户 config**(凭据/角色模板 readonly|ops|full/权限五维/limits 限额/日志策略
 all|fail-only/权限回显 show+export+import);**审计溯源**(来源 IP/request_id/
 stdout_digest/按纳管方查询/90 天留存);壳重启凭据恢复(token_enc)。
-历轮:v4.2 拆分 app/ 包+zipapp 分发 → v4.1 主权化(agent.db/managers+分权分域+
+**v3.4.0-SEC 重组**(2026-12-31):仓库布局 hub/agent 两个完整部署单元
+(hub:server.py 入口+app/ 后端包+web+data+logs;agent 同构),测试驱动归位
+tests/,11 份能力规格落 docs/spec/,回归后自动清理,安全五批次加固 591 项
+断言全绿。
+历轮:v4.3-SEC 安全五批次(P0 越权/命令体绕过/横向泄露/枚举 oracle 全修)
+→ v4.2 拆分 app/ 包+zipapp 分发 → v4.1 主权化(agent.db/managers+分权分域+
 多壳心跳) → v3.12 韧性+config 分层 → v3.11 tcp_tunnel → v3.9 http_fetch →
 v3.8 help → v3.7 角色模板 → v3.1 权限三要素。
