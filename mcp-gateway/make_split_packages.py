@@ -274,7 +274,8 @@ for p in results:
     junk = [n for n in names
             if os.path.basename(n).startswith("_") and "bootstrap" not in n
             and not (n.startswith("app/") or n == "__main__.py"
-                     or n.endswith("/__init__.py"))]
+                     or n.endswith("/__init__.py")
+                     or n.startswith("users/_"))]  # D-v4-4：内置用户模板结构件
     assert not junk, f"垃圾混入: {junk}"
     z.close()
 print("SPLIT PACKAGE: COMPLETE")
