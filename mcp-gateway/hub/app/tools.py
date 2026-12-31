@@ -24,12 +24,12 @@ import time
 import urllib.parse
 import uuid
 
-import config
-import db
-import interceptor
-import scheduler
-import tunnels
-from permissions import (check_command, check_ip_allowed, check_path,
+from . import config
+from . import db
+from . import interceptor
+from . import scheduler
+from . import tunnels
+from .permissions import (check_command, check_ip_allowed, check_path,
                          normalize_path, TOOL_KEYS)
 
 # 每账户在途作业计数（壳侧轻量账本；agent 侧 max_concurrent_jobs 为第二道闸）

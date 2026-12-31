@@ -34,8 +34,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "hub"))  # hub 目录化（D-v4-3-SEC 重组）
 
-import db  # noqa: E402
-from auth import (  # noqa: E402
+from app import db  # noqa: E402
+from app.auth import (  # noqa: E402
     hash_password, verify_basic_credentials, parse_basic_from_header,
     parse_basic_from_query, check_ip_preflight, LOCK_THRESHOLD, LOCK_MINUTES,
 )
@@ -138,7 +138,7 @@ def main():
 
     # ============ 自助改密 /api/me/password（HTTP 层，TestClient）============
     print("== POST /api/me/password ==")
-    import admin_api
+    import app.admin_api as admin_api
     from fastapi import FastAPI
     app = FastAPI()
     admin_api.register_routes(app, agent_client=None)
@@ -187,7 +187,7 @@ def main():
            " VALUES('ro-sec', ?, 1, 0, NULL, '2026-01-01', NULL, ?)",
            (ro_hash, '{"role":"readonly"}'))
     admin_api._SESSIONS.clear()
-    from auth import _ADMIN_LOGIN_FAILS as _alf
+    from app.auth import _ADMIN_LOGIN_FAILS as _alf
     _alf.clear()
     resp = client.post("/api/login", json={"username": "ro-sec", "password": "ro-pass-1"})
     ok(resp.status_code == 401, f"readonly 账户登录管理页 → 401（实际 {resp.status_code}）")

@@ -243,8 +243,8 @@ def audit_rows(**params):
 def test_snapshot_unit():
     """直接调 tunnels.snapshot()：锁内拷贝/字段齐全/remaining_s 动态（无壳进程依赖）。"""
     import importlib
-    sys.path.insert(0, str(BASE / "hub"))  # hub 目录化：tunnels 移入 hub/
-    tunnels_mod = importlib.import_module("tunnels")
+    sys.path.insert(0, str(BASE / "hub"))  # hub 目录化：tunnels 在 hub/app/
+    tunnels_mod = importlib.import_module("app.tunnels")
     tunnels_mod._reset_all()
     ok(tunnels_mod.snapshot() == [], "snapshot 空注册表 → []（纯读不崩）")
     expires = time.time() + 100.0

@@ -26,9 +26,9 @@ from pathlib import Path
 
 import httpx
 
-import config
-import db
-from permissions import TOOL_KEYS
+from . import config
+from . import db
+from .permissions import TOOL_KEYS
 
 # 心跳超时周期数（3 周期 × heartbeat_interval 默认 30s = 90s 标 offline）
 OFFLINE_AFTER_PERIODS = 3

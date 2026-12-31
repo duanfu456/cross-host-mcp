@@ -31,8 +31,8 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-import config
-import db
+from . import config
+from . import db
 
 # 限额默认（spec V8：资源耗尽防护）
 GLOBAL_LIMIT = 32

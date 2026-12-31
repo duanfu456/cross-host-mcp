@@ -18,7 +18,7 @@ DEFAULT_RULES：与 db.seed_interceptor_rules 保持同一清单（种子入库�
 
 import re
 
-from permissions import sanitize_command
+from .permissions import sanitize_command
 
 # (pattern, level, description) —— db.seed_interceptor_rules 的单一事实来源
 DEFAULT_RULES = [

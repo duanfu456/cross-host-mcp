@@ -317,12 +317,14 @@ def start_hub(which="a"):
                 p.unlink()
             except OSError:
                 pass
-    for f in ("server.py", "db.py", "auth.py", "permissions.py", "interceptor.py",
-              "scheduler.py", "admin_api.py", "tunnels.py", "config.py", "tools.py",
-              "agent_version.py"):
-        src = BASE / "hub" / f  # hub 目录化（D-v4-3-SEC 重组）
-        dst = B_DIR / f
-        shutil.copy(src, dst)
+    # hub 目录化+app 包化：server.py 入口在 hub/ 根，后端模块在 hub/app/
+    shutil.copy(BASE / "hub" / "server.py", B_DIR / "server.py")
+    _app_src = BASE / "hub" / "app"
+    _app_dst = B_DIR / "app"
+    if _app_dst.exists():
+        shutil.rmtree(_app_dst)
+    shutil.copytree(_app_src, _app_dst,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     (B_DIR / "config.json").write_text(json.dumps({
         "mcp_port": B_PORT_MCP, "admin_port": B_PORT_ADMIN,
         "db_path": "gateway.db", "heartbeat_interval_s": 3,

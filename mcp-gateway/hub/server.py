@@ -33,16 +33,12 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
 
-import admin_api
-import config
-import db
-import scheduler
-import tunnels
-from auth import check_ip_preflight, parse_basic_from_header, parse_basic_from_query, \
+from app import admin_api, config, db, scheduler, tunnels
+from app.auth import check_ip_preflight, parse_basic_from_header, parse_basic_from_query, \
     verify_basic_credentials
-from permissions import effective_permissions, merge_permissions
-from scheduler import AgentClient, mark_offline_agents
-from tools import ToolError, allowed_tools_for, dispatch_tool
+from app.permissions import effective_permissions, merge_permissions
+from app.scheduler import AgentClient, mark_offline_agents
+from app.tools import ToolError, allowed_tools_for, dispatch_tool
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -267,7 +263,7 @@ async def handle_mcp_message(msg, account, client_ip):
 
     if method == "initialize":
         # 版本单一来源：与壳版本横幅一致（D-v4-3-SEC 批次三 P2-9 元数据统一）
-        from agent_version import HUB_VERSION
+        from app.agent_version import HUB_VERSION
         return {"jsonrpc": "2.0", "id": req_id, "result": {
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
@@ -422,7 +418,7 @@ def main():
         return f"{v}（自动,实际端口见启动完成输出）" if v == 0 else str(v)
 
     print("=" * 64)
-    from agent_version import HUB_VERSION
+    from app.agent_version import HUB_VERSION
     print(f"cross-host-mcp 壳 v{HUB_VERSION}（FastAPI/uvicorn）")
     print(f"  MCP 端点   : {cfg.get('mcp_host')}:{_port_disp(mcp_port)}  （B 机接入）")
     print(f"  管理页     : http://127.0.0.1:{_port_disp(admin_port)}  （仅本机）")

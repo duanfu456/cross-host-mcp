@@ -32,14 +32,14 @@ import re
 import secrets
 import uuid
 
-import db
-import tunnels
-from auth import admin_login_check, hash_password
-from permissions import (OVERRIDE_KEYS, TOOL_KEYS, merge_permissions,
+from . import db
+from . import tunnels
+from .auth import admin_login_check, hash_password
+from .permissions import (OVERRIDE_KEYS, TOOL_KEYS, merge_permissions,
                          summarize_permissions, validate_permission_input,
                          normalize_path)
-from interceptor import invalidate_rule_cache
-import scheduler
+from .interceptor import invalidate_rule_cache
+from . import scheduler
 
 
 # ---- session（内存态；8766 仅回环，重启失效可接受）----
@@ -858,7 +858,7 @@ def register_routes(app, agent_client):
         user, err = _require_auth(request)
         if err:
             return err
-        from tools import get_help
+        from app.tools import get_help
         return _json(200, get_help(None, {"account": user}))
 
     @app.get("/api/help/{topic}")
@@ -866,7 +866,7 @@ def register_routes(app, agent_client):
         user, err = _require_auth(request)
         if err:
             return err
-        from tools import get_help
+        from app.tools import get_help
         return _json(200, get_help(topic))
 
     # ===== 前端静态页 =====

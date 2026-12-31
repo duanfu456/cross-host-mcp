@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 import bcrypt
 
-import db
+from . import db
 
 LOCK_THRESHOLD = 5    # 连续失败 N 次
 LOCK_MINUTES = 60     # 锁定 M 分钟
@@ -95,7 +95,7 @@ def check_ip_preflight(client_ip, effective_perms):
 
     effective_perms 为合并后的有效权限（含 allowed_ips）。
     """
-    from permissions import check_ip_allowed
+    from app.permissions import check_ip_allowed
     if check_ip_allowed(client_ip, (effective_perms or {}).get("allowed_ips")):
         return None
     return {"ok": False, "code": "IP_DENIED",

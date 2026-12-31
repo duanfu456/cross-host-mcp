@@ -63,11 +63,21 @@ for f in ("hub/server.py", "hub/admin_api.py", "hub/auth.py", "hub/permissions.p
 check("9 个 Python 文件编译通过", compile_ok)
 
 print("== 2. 交付物完整性 ==")
-required = ["server.py", "admin_api.py", "auth.py", "permissions.py", "interceptor.py",
-            "scheduler.py", "tools.py", "db.py", "config.py", "config.json",
-            "requirements.txt", "README.md", "run_matrix.py", "spawn_all.py",
-            "VERIFICATION.md",
-            os.path.join("web", "index.html"),
+# hub 目录化+app 包化（D-v4-3-SEC 重组）：hub 交付物全部在 hub/ 下
+required = [os.path.join("hub", "server.py"),
+            os.path.join("hub", "app", "admin_api.py"),
+            os.path.join("hub", "app", "auth.py"),
+            os.path.join("hub", "app", "permissions.py"),
+            os.path.join("hub", "app", "interceptor.py"),
+            os.path.join("hub", "app", "scheduler.py"),
+            os.path.join("hub", "app", "tools.py"),
+            os.path.join("hub", "app", "db.py"),
+            os.path.join("hub", "app", "config.py"),
+            os.path.join("hub", "config.json"),
+            os.path.join("hub", "requirements.txt"),
+            "README.md", "run_matrix.py", "spawn_all.py",
+            os.path.join("docs", "VERIFICATION.md"),
+            os.path.join("hub", "web", "index.html"),
             os.path.join("agent", "agent.py"), os.path.join("agent", "config.json"),
             os.path.join("tests", "test_e2e.py"),
             os.path.join("tests", "test_agent_live.py"),

@@ -64,15 +64,22 @@ B 机接入看 **[docs/README-client.md](docs/README-client.md)**。
 
 ```
 mcp-gateway/
-├── hub/                 ★ MCP 管理端完整部署单元(后端+前端+运行态)
-│   ├── server.py        壳入口(MCP 18765 + 管理页 18766,双端口同 app)
-│   ├── scheduler.py     壳核心:心跳/派活路由/凭据恢复(token_enc)
-│   ├── admin_api.py     管理页 REST API(账户/权限/拦截器/审计/adopt)
-│   ├── tools.py         10 个 MCP 工具实现
-│   ├── permissions.py / interceptor.py / auth.py / db.py / config.py / tunnels.py
-│   ├── agent_version.py 版本单一来源(横幅/serverInfo/打包共用)
+├── hub/                 ★ MCP 管理端完整部署单元(与 agent/app 对齐的包化布局)
+│   ├── server.py        入口(MCP 18765 + 管理页 18766,双实例:管理面仅回环)
+│   ├── app/             后端包(相对导入互联):
+│   │   ├── scheduler.py     心跳/派活路由/凭据恢复(token_enc)
+│   │   ├── admin_api.py     管理页 REST API(账户/权限/拦截器/审计/adopt)
+│   │   ├── tools.py         10 个 MCP 工具实现
+│   │   ├── auth.py          Basic 鉴权 + bcrypt + IP 前置 + 失败锁定
+│   │   ├── db.py            SQLite(gateway.db schema/审计/账户/模板)
+│   │   ├── permissions.py   账户权限与工具开关
+│   │   ├── interceptor.py   高危命令拦截器(壳层)
+│   │   ├── tunnels.py       tcp_tunnel 中继(壳侧)
+│   │   ├── config.py        配置加载
+│   │   └── agent_version.py 版本单一来源
 │   ├── web/index.html   管理页前端
 │   ├── config.json      hub 配置(db_path=data/gateway.db)
+│   ├── requirements.txt hub 依赖(fastapi/uvicorn/httpx/bcrypt)
 │   ├── data/            运行库 gateway.db + 凭据恢复密钥 hub_secret.key(不入库)
 │   ├── logs/            hub.pid / hub_console.txt(运行态,不入库)
 │   └── start_hub.pyw / hub_manager.pyw / stop-hub.bat / start_for_user.py

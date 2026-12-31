@@ -325,10 +325,10 @@ def phase_unit():
     section("U. 单元级攻击：permissions / interceptor（进程内，不改产品代码）")
     import ipaddress
 
-    from permissions import (check_command, check_ip_allowed, check_path,
+    from app.permissions import (check_command, check_ip_allowed, check_path,
                              normalize_path, sanitize_command,
                              validate_permission_input)
-    import interceptor
+    from app import interceptor
 
     ok(check_ip_allowed("10.0.8.0", ["10.0.8.0/24"]) is True,
        "CIDR 网络地址 .0 命中 /24")

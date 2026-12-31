@@ -223,7 +223,7 @@ def check_command(command, allowed, denied):
     allowed 空数组 → 拒绝一切命令。
     返回 None=通过；str=拒绝原因。
     """
-    from permissions import sanitize_command  # 本模块内引用
+    from app.permissions import sanitize_command  # 本模块内引用
     s = sanitize_command(command)
     if not s:
         return "命令为空"
