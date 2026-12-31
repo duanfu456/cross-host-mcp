@@ -85,17 +85,19 @@ mcp-gateway/
 │   └── start_hub.pyw / hub_manager.pyw / stop-hub.bat / start_for_user.py
 │                        hub 一键启停(带 GUI)
 ├── agent/               ★ 目标机 agent 完整部署单元(独立,零依赖 hub 代码)
+│   ├── start-agent.bat  agent 一键启动(双击,pyz 优先)
 │   ├── agent.py         85 行兼容 shim(入口)
 │   ├── agent.pyz        zipapp 分发版(build_pyz.py 生成)
 │   ├── app/             十模块实现(conf/store/cred/audit/policy/runner/uplink/api/cli…)
 │   ├── build_pyz.py / build_exe.py  构建脚本
 │   └── config.json / agent.db / jobs/ / logs/   运行态(不入库)
 ├── tests/               七套件测试(591 断言,入口 run_matrix.py)
-├── docs/                README-hub / README-client / VERIFICATION / spec 全文
+├── docs/                README-hub / README-client / VERIFICATION
+│   └── spec/            11 份能力规格全文(归档副本,真目录)
 ├── run_matrix.py        测试总驱动(e2e/agent_live/perm/inter/auth 5 套件)
 ├── make_split_packages.py   发布打包(三包:hub/agent-win/agent-linux)
 ├── prepackage_check.py  交付前全量检查
-├── spawn_all.py / start-agent.bat   跨单元便捷启动
+├── spawn_all.py         跨单元一键引导(hub+agent)
 ├── _archive/            历史调试存档(不随 git,不打包)
 └── dist/agent.exe       PyInstaller 产物(build_exe.py 生成,不入库)
 ```

@@ -28,7 +28,7 @@ SPEC = os.path.join(os.path.dirname(BASE), ".devforge", "spec", "archive",
 
 AGENT_EXE = os.path.join(BASE, "dist", "agent.exe")
 
-START_AGENT_BAT = os.path.join(BASE, "start-agent.bat")
+START_AGENT_BAT = os.path.join(BASE, "agent", "start-agent.bat")  # 项1：agent 专属启动器归位
 # hub 目录化（D-v4-3-SEC 重组）：hub 启动器移入 hub/
 START_HUB_PYW = os.path.join(BASE, "hub", "start_hub.pyw")
 STOP_HUB_BAT = os.path.join(BASE, "hub", "stop-hub.bat")
@@ -190,8 +190,7 @@ for root, dirs, files in os.walk(SPEC):
 add(zf, START_HUB_PYW, "start_hub.pyw")
 add(zf, os.path.join(BASE, "hub", "hub_manager.pyw"), "hub_manager.pyw")
 add(zf, STOP_HUB_BAT, "stop-hub.bat")
-add(zf, START_AGENT_BAT, "start-agent.bat")
-zf.close()
+zf.close()  # 项1：start-agent.bat 归 agent/ 包，hub 包不再含
 
 # ---------- 包 2/3:agent 双平台轻量包 ----------
 agent_files = []

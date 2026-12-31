@@ -172,4 +172,62 @@ if _cookie:
 
 hub.kill()
 agt.kill()
+
+# ---- 回归后自动清理（D-v4-3-SEC 重组收尾：跑测试必然再生的运行态垃圾）----
+# jobs 作业日志 / __pycache__+pyc / build/（PyInstaller 中间）/ WAL 收缩——
+# 用户历次"目录又乱了"的根因即此，统一在总驱动收尾处理。
+import shutil as _shutil
+import glob as _glob
+
+def _cleanup_after_regression():
+    n = 0
+    # ① agent/jobs 测试作业日志（agent 启动自动重建）
+    for f in _glob.glob(os.path.join(BASE, "agent", "jobs", "*")):
+        try:
+            os.remove(f); n += 1
+        except OSError:
+            pass
+    # ② executions.log 清空（审计留痕在 agent.db，不丢数据）
+    elog = os.path.join(BASE, "agent", "logs", "executions.log")
+    try:
+        open(elog, "w").close(); n += 1
+    except OSError:
+        pass
+    # ③ __pycache__ / *.pyc（py_compile 与 import 产物）
+    for root, dirs, files in os.walk(BASE):
+        dirs[:] = [d for d in dirs if d != "_archive"]
+        if "__pycache__" in dirs:
+            _shutil.rmtree(os.path.join(root, "__pycache__"), ignore_errors=True)
+            n += 1
+        n += sum(1 for f in files if f.endswith(".pyc"))
+    for f in _glob.glob(os.path.join(BASE, "**", "*.pyc"), recursive=True):
+        try:
+            os.remove(f); n += 1
+        except OSError:
+            pass
+    # ④ build/（PyInstaller 中间产物，build_exe.py 可再生）
+    if os.path.isdir(os.path.join(BASE, "build")):
+        _shutil.rmtree(os.path.join(BASE, "build"), ignore_errors=True)
+        n += 1
+    # ⑤ 测试残留日志
+    for f in _glob.glob(os.path.join(BASE, "tests", "_*.log")) + \
+             _glob.glob(os.path.join(BASE, "tests", "_*.tmp")):
+        try:
+            os.remove(f); n += 1
+        except OSError:
+            pass
+    # ⑥ 双库 WAL 收缩
+    try:
+        import sqlite3 as _sq
+        for _db in (os.path.join(BASE, "hub", "data", "gateway.db"),
+                    os.path.join(BASE, "agent", "agent.db")):
+            _c = _sq.connect(_db, timeout=10)
+            _c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            _c.commit(); _c.close()
+        n += 1
+    except Exception as e:
+        print(f"[WARN] WAL 收缩失败: {e}")
+    print(f"[cleanup] 回归后清理完成: {n} 项（jobs/pycache/build/WAL/测试日志）")
+
+_cleanup_after_regression()
 print("MATRIX", "ALL GREEN" if rc == 0 else f"HAS FAIL({rc})")
