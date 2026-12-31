@@ -82,7 +82,7 @@ mcp-gateway/
 │   ├── requirements.txt hub 依赖(fastapi/uvicorn/httpx/bcrypt)
 │   ├── data/            运行库 gateway.db + 凭据恢复密钥 hub_secret.key(不入库)
 │   ├── logs/            hub.pid / hub_console.txt(运行态,不入库)
-│   └── start_hub.pyw / hub_manager.pyw / stop-hub.bat / start_for_user.py
+│   └── start_hub.pyw / hub_manager.pyw / stop-hub.bat
 │                        hub 一键启停(带 GUI)
 ├── agent/               ★ 目标机 agent 完整部署单元(独立,零依赖 hub 代码)
 │   ├── start-agent.bat  agent 一键启动(双击,pyz 优先)
