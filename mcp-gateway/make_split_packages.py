@@ -220,6 +220,12 @@ for platform in ("win", "linux"):
                     continue
                 fp = os.path.join(root, f)
                 zf.write(fp, os.path.relpath(fp, os.path.join(BASE, "agent")))
+    # D-v4-4：users/ 用户模板目录（4 内置模板随包分发）
+    USERS_SRC = os.path.join(BASE, "agent", "users")
+    if os.path.isdir(USERS_SRC):
+        for f in os.listdir(USERS_SRC):
+            if f.endswith(".json"):
+                zf.write(os.path.join(USERS_SRC, f), os.path.join("users", f))
     if platform == "win":
         # 双击启动脚本 + 已构建的 exe（源码分发形态则跳过 exe，bat 回退 python）
         add(zf, START_AGENT_BAT, "start-agent.bat")

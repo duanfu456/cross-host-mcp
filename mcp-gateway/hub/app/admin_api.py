@@ -746,8 +746,8 @@ def register_routes(app, agent_client):
             return _bad_json()
         client_ip = request.client.host if request.client else "127.0.0.1"
         status, resp = scheduler.adopt_agent(
-            body.get("agent_url"), body.get("name"), body.get("cred"),
-            body.get("hostname"), client_ip)
+            body.get("agent_url"), body.get("manager_name") or body.get("name"),
+            body.get("cred"), body.get("hostname"), client_ip)
         return _json(status, resp)
 
     @app.post("/api/agents/credential")

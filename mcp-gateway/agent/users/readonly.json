@@ -1,0 +1,20 @@
+{
+  "name": "readonly",
+  "desc": "只读组：仅列目录/读文件",
+  "permissions": {
+    "tools": {
+      "exec": false,
+      "fs_read": true,
+      "fs_list": true,
+      "fs_write": false,
+      "job": false,
+      "fetch": false,
+      "tunnel": false
+    },
+    "paths_allow": [],
+    "paths_deny": [],
+    "cmd_deny": [],
+    "rw_level": "ro"
+  },
+  "k": null
+}

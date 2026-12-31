@@ -1,0 +1,20 @@
+{
+  "name": "_admin",
+  "desc": "首纳管方/root（全权；机器主人自用）",
+  "permissions": {
+    "tools": {
+      "exec": true,
+      "fs_read": true,
+      "fs_list": true,
+      "fs_write": true,
+      "job": true,
+      "fetch": true,
+      "tunnel": true
+    },
+    "paths_allow": [],
+    "paths_deny": [],
+    "cmd_deny": [],
+    "rw_level": "rw"
+  },
+  "k": null
+}

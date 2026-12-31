@@ -805,9 +805,10 @@ async function pageHosts() {
       <div class="sec-title">▌接入已有 agent（D-v4-3 唯一接入方式：机器已独立运行且创建了纳管方，凭 name + 凭据接入；凭据由机器主人 add-manager 签发）</div>
       <div class="li-add">
         <input class="mono" id="adopt-url" placeholder="agent 地址 http://10.0.0.9:9701" style="flex:1.2">
-        <input class="mono" id="adopt-name" placeholder="纳管方名称" style="width:110px">
-        <input class="mono" id="adopt-cred" placeholder="纳管方凭据 mgr_…" style="width:200px" type="password">
-        <input class="mono" id="adopt-host" placeholder="壳侧显示名 hostname" style="width:150px">
+        <input class="mono" id="adopt-name" placeholder="用户组名（users/ 文件名,如 ops.json）" style="width:190px">
+        <input class="mono" id="adopt-k" placeholder="该模板的 k" style="width:130px" type="password">
+        <input class="mono" id="adopt-cred" placeholder="接入凭据（=模板 k,固定组一致）" style="width:170px" type="password">
+        <input class="mono" id="adopt-host" placeholder="壳侧显示名 hostname" style="width:130px">
         <button class="btn-primary" style="height:30px;font-size:12px" onclick="adoptAgent()">接入</button>
       </div>
       <div class="lab-sub">接入流程：先 GET /ping 连通校验，再经一次真实凭据试调用确认有效，通过后落表（列表 auth_mode 标 agent-local）。rotate 后可用下方更新凭据入口同步新凭据。</div>
@@ -827,12 +828,13 @@ async function pageHosts() {
 async function adoptAgent() {
   const body = {
     agent_url: $('#adopt-url').value.trim(),
-    name: $('#adopt-name').value.trim(),
+    manager_name: $('#adopt-name').value.trim(),   // users/ 文件名（含后缀）
+    k: $('#adopt-k').value.trim(),
     cred: $('#adopt-cred').value.trim(),
     hostname: $('#adopt-host').value.trim(),
   };
-  if (!body.agent_url || !body.name || !body.cred || !body.hostname) {
-    toast('地址/纳管方名称/凭据/hostname 四项均必填', true); return;
+  if (!body.agent_url || !body.manager_name || !body.k || !body.cred || !body.hostname) {
+    toast('地址/用户组名(文件名)/k/凭据/hostname 五项均必填', true); return;
   }
   try {
     const d = await api('POST', '/api/agents/adopt', body);

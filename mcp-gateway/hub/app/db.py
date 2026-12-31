@@ -209,6 +209,13 @@ def init(db_path):
     if "token_enc" not in _cols:
         _CONN.execute("ALTER TABLE agents ADD COLUMN token_enc TEXT")
         _CONN.commit()
+    # D-v4-4：agents.manager_name（用户模板文件名含后缀，default=存量迁移）
+    # ——唯一键语义 (hostname, manager_name)：同机不同组可分别接入
+    if "manager_name" not in _cols:
+        _CONN.execute("ALTER TABLE agents ADD COLUMN manager_name TEXT DEFAULT 'default'")
+        _CONN.commit()
+    _CONN.execute("UPDATE agents SET manager_name='default' WHERE manager_name IS NULL")
+    _CONN.commit()
     _CONN.execute("UPDATE agents SET auth_mode='hub-issued' WHERE auth_mode IS NULL")
     _CONN.commit()
     # 幂等种子

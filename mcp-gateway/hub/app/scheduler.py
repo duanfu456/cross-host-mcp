@@ -173,7 +173,7 @@ def verify_agent_token(hostname, bearer_token):
 
 # ---- agent-local 接入（v4 D-v4-1 R5）----
 
-def adopt_agent(agent_url, name, cred, hostname, client_ip=""):
+def adopt_agent(agent_url, name, cred, hostname, client_ip="", manager_name="default"):
     """壳主动接入已独立运行的 agent（spec R5）。
 
     流程：GET {agent_url}/ping 连通校验 → POST {agent_url}/exec 无害探测
@@ -189,9 +189,12 @@ def adopt_agent(agent_url, name, cred, hostname, client_ip=""):
         return 400, {"ok": False, "error": "agent_url/name/cred/hostname 必填"}
     if not agent_url.startswith(("http://", "https://")):
         return 400, {"ok": False, "error": "agent_url 必须为 http(s) URL"}
-    if db.q1("SELECT id FROM agents WHERE hostname=?", (hostname,)):
+    # D-v4-4：唯一键 (hostname, manager_name)——同机不同组可分别接入
+    if db.q1("SELECT id FROM agents WHERE hostname=? AND manager_name=?",
+             (hostname, manager_name)):
         return 400, {"ok": False,
-                     "error": f"hostname 冲突: {hostname} 已存在（两种模式不混用同一 hostname）"}
+                     "error": f"接入冲突: {hostname} 已以用户组 {manager_name} 接入"
+                              "（同组重复；不同组可分别接入）"}
     # ① 连通校验（免凭据 GET /ping）
     try:
         with httpx.Client(timeout=AGENT_CTRL_TIMEOUT_S, trust_env=False) as c:
@@ -228,15 +231,35 @@ def adopt_agent(agent_url, name, cred, hostname, client_ip=""):
                               "（agent 侧 audit 已留痕）"}
     if r2.status_code != 200:
         return 400, {"ok": False, "error": f"凭据试调用失败: HTTP {r2.status_code}"}
+    # ②b D-v4-4 双校验：/manager/whoami 比对组名（template_source）与 k
+    # ——提交的 manager_name（users/ 文件名含后缀）与 k 必须与 agent 侧
+    # 模板完全对应（任一不过 403「组名或 k 不匹配」，不区分哪项防枚举）
+    try:
+        with httpx.Client(timeout=AGENT_CTRL_TIMEOUT_S, trust_env=False) as c:
+            r3 = c.get(f"{agent_url}/manager/whoami",
+                       headers={"Authorization": f"Bearer {cred}"})
+    except (httpx.HTTPError, OSError) as e:
+        return 400, {"ok": False, "error": f"组身份校验失败: {type(e).__name__}"}
+    who = r3.json() if r3.status_code == 200 and         isinstance(r3.json(), dict) else {}
+    tpl_source = who.get("template_source")
+    tpl_k = who.get("k")
+    if manager_name != "default" and (tpl_source != manager_name or tpl_k != cred):
+        db.audit("system", client_ip, "agent_adopt",
+                 f"接入被拒（组名或 k 不匹配）: {hostname}/{manager_name}",
+                 hostname, None, "denied", rule_hit="GROUP_K_MISMATCH")
+        return 403, {"ok": False,
+                     "error": "组名或 k 不匹配：manager_name 与 k 必须与 agent 侧"
+                              " users/ 模板文件完全对应（文件名含后缀）"}
     # ③ 落表（auth_mode='agent-local'；派活 Bearer=纳管方凭据，协议不变）
     agent_id = db.ins("INSERT INTO agents(hostname, os, capabilities_json,"
                       " token_hash, agent_url, registered_at, last_heartbeat,"
-                      " status, auth_mode) VALUES(?,?,?,?,?,?,?,?,'agent-local')",
+                      " status, auth_mode, manager_name)"
+                      " VALUES(?,?,?,?,?,?,?,?,'agent-local',?)",
                       (hostname,
                        (r.json().get("os") if isinstance(r.json(), dict) else None),
                        "{}", _hash_token(cred), agent_url, _now(), _now(),
-                       "offline"))
-    remember_agent_token(hostname, cred)
+                       "offline", manager_name))
+    remember_agent_token(hostname, cred, manager_name)
     db.audit("system", client_ip, "agent_adopt",
              f"接入已有 agent: {hostname}（auth_mode=agent-local, manager={name}）",
              hostname, None, "ok")
@@ -363,7 +386,7 @@ class AgentClient:
         """
         base_url = agent_row["agent_url"] or f"http://{agent_row['hostname']}:9701"
         # token 明文仅在壳侧运行期缓存（落库只存哈希）；丢失时由 401 reauth 自愈
-        token = _TOKEN_PLAIN.get(agent_row["hostname"])
+        token = _TOKEN_PLAIN.get(_cred_key(agent_row))
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         try:
             client = self._ensure_client()
@@ -531,6 +554,12 @@ class AgentClient:
 # agent token 明文的运行期内存缓存 {hostname: token}
 # （设计说明：token_hash 落库满足"只存哈希"的安全约束；派活需要明文，
 #   由注册响应一次性下发给 agent 并在本缓存持有——壳重启后由 401 reauth 自愈。）
+
+def _cred_key(agent_row):
+    """D-v4-4：派活凭据缓存键 (hostname, manager_name) 复合——同机不同组
+    各自凭据独立缓存/路由；存量行 manager_name='default' 天然兼容。"""
+    return f"{agent_row['hostname']}|{agent_row['manager_name'] or 'default'}"
+
 _TOKEN_PLAIN = {}
 
 # 串行化重注册触发（并发派活同时 401 时只放第一个去轮换 token，其余拿到锁后
@@ -558,16 +587,18 @@ async def _reauth_and_check(agent_row, base_url):
         return hostname in _TOKEN_PLAIN
 
 
-def remember_agent_token(hostname, token):
+def remember_agent_token(hostname, token, manager_name=None):
     """注册/接入成功后壳侧缓存凭据明文（供派活 Bearer 头）。
 
     D-v4-3：同步落 agents.token_enc（机器绑定 XOR+base64 混淆）——壳重启后
     restore_token_cache() 解码回填，agent-local 行不再因重启永久失去派活能力。
-    """
-    _TOKEN_PLAIN[hostname] = token
+    D-v4-4：缓存键改 (hostname|manager_name) 复合（同机不同组各自凭据）；
+    manager_name=None 时按 default（兼容既有调用）。"""
+    key = f"{hostname}|{manager_name or 'default'}"
+    _TOKEN_PLAIN[key] = token
     try:
-        db.ex("UPDATE agents SET token_enc=? WHERE hostname=?",
-              (_enc_token(token), hostname))
+        db.ex("UPDATE agents SET token_enc=? WHERE hostname=? AND manager_name=?",
+              (_enc_token(token), hostname, manager_name or 'default'))
     except Exception:
         pass  # 混淆落库失败不阻断接入（重启后该行退化为需重新 adopt/rotate）
 
@@ -650,11 +681,11 @@ def restore_token_cache():
     返回恢复行数。"""
     n = 0
     try:
-        for r in db.q("SELECT hostname, token_enc FROM agents"
+        for r in db.q("SELECT hostname, token_enc, manager_name FROM agents"
                       " WHERE token_enc IS NOT NULL AND token_enc != ''"):
             tok = _dec_token(r["token_enc"])
             if tok:
-                _TOKEN_PLAIN[r["hostname"]] = tok
+                _TOKEN_PLAIN[f"{r['hostname']}|{r['manager_name'] or 'default'}"] = tok
                 n += 1
     except Exception:
         pass

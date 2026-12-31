@@ -1,0 +1,20 @@
+{
+  "name": "guest",
+  "desc": "访客组：仅列目录（自定义示例，按需改）",
+  "permissions": {
+    "tools": {
+      "exec": false,
+      "fs_read": false,
+      "fs_list": true,
+      "fs_write": false,
+      "job": false,
+      "fetch": false,
+      "tunnel": false
+    },
+    "paths_allow": [],
+    "paths_deny": [],
+    "cmd_deny": [],
+    "rw_level": "ro"
+  },
+  "k": null
+}
