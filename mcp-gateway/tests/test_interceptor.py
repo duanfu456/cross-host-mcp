@@ -19,6 +19,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "hub"))  # hub 目录化（D-v4-3-SEC 重组）
 
 from interceptor import check_command_against_rules, DEFAULT_RULES  # noqa: E402
 

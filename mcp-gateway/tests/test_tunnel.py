@@ -243,7 +243,7 @@ def audit_rows(**params):
 def test_snapshot_unit():
     """直接调 tunnels.snapshot()：锁内拷贝/字段齐全/remaining_s 动态（无壳进程依赖）。"""
     import importlib
-    sys.path.insert(0, str(BASE))
+    sys.path.insert(0, str(BASE / "hub"))  # hub 目录化：tunnels 移入 hub/
     tunnels_mod = importlib.import_module("tunnels")
     tunnels_mod._reset_all()
     ok(tunnels_mod.snapshot() == [], "snapshot 空注册表 → []（纯读不崩）")
@@ -312,7 +312,7 @@ def ensure_account(username, password, allowed_hosts=None):
 
 def set_config_ports(ports):
     """改壳 config.json 的 tunnel_allowed_ports（重启壳生效）。"""
-    cfg_path = BASE / "config.json"
+    cfg_path = BASE / "hub" / "config.json"  # hub 目录化
     cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
     cfg["tunnel_allowed_ports"] = ports
     cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2),
@@ -404,7 +404,7 @@ def main():
 
     hub_log = open(Path(__file__).parent / "_tun_hub.log", "w", encoding="utf-8")
     agt_log = open(Path(__file__).parent / "_tun_agt.log", "w", encoding="utf-8")
-    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE),
+    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE / "hub"),
                            stdout=hub_log, stderr=subprocess.STDOUT)
     shim = str(Path(__file__).resolve().parent / "_adv_agent_bootstrap.py")
     agt = subprocess.Popen([sys.executable, shim], env=ENV,
@@ -480,7 +480,7 @@ def _run_tests(hub, agt, target_port, hub_log):
             _cred = _nc
     # 壳库残留清理（上轮真机名行会让 adopt 400 hostname 冲突）
     try:
-        _c2 = _s3.connect(str(BASE / "gateway.db"), timeout=10)
+        _c2 = _s3.connect(str(BASE / "hub" / "data" / "gateway.db"), timeout=10)
         _c2.execute("DELETE FROM agents WHERE hostname=?", (realhost,))
         _c2.commit()
         _c2.close()
@@ -538,7 +538,7 @@ def _run_tests(hub, agt, target_port, hub_log):
     set_config_ports([])
     hub.kill()
     hub.wait(timeout=5)
-    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE),
+    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE / "hub"),
                            stdout=hub_log, stderr=subprocess.STDOUT)
     for _ in range(40):
         try:
@@ -557,7 +557,7 @@ def _run_tests(hub, agt, target_port, hub_log):
     set_config_ports([target_port])
     hub.kill()
     hub.wait(timeout=5)
-    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE),
+    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE / "hub"),
                            stdout=hub_log, stderr=subprocess.STDOUT)
     for _ in range(40):
         try:
@@ -699,7 +699,7 @@ def _run_tests(hub, agt, target_port, hub_log):
     hub_port3 = int(data["tunnel_url"].rsplit(":", 1)[1])
     hub.kill()
     hub.wait(timeout=5)
-    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE),
+    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE / "hub"),
                            stdout=hub_log, stderr=subprocess.STDOUT)
     for _ in range(40):
         try:

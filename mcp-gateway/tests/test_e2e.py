@@ -140,7 +140,7 @@ def main():
     # 壳库残留清理（上轮真机名行会让 adopt 400 hostname 冲突；经管理 API 无删除
     # 端点——直接 SQL；壳运行中 WAL 允许并发写）
     try:
-        _db_path = Path(__file__).resolve().parent.parent / "gateway.db"
+        _db_path = Path(__file__).resolve().parent.parent / "hub" / "data" / "gateway.db"
         _conn2 = _s3.connect(str(_db_path), timeout=10)
         _conn2.execute("DELETE FROM agents WHERE hostname=?", (hostname,))
         _conn2.commit()

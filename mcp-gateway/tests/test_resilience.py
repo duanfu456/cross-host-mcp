@@ -43,7 +43,7 @@ from ports import HUB, ADMIN, AGENT_PORT  # 端口集中定义
 
 ADMIN_USER = "admin"
 ADMIN_PWD = "Admin@123"
-DB_PATH = str(BASE / "gateway.db")
+DB_PATH = str(BASE / "hub" / "data" / "gateway.db")  # hub 目录化
 AGENT_DIR = BASE / "agent"
 AGENT_CFG = AGENT_DIR / "config.json"
 AGENT_ADB = AGENT_DIR / "agent.db"
@@ -396,7 +396,7 @@ def main():
 
     # 壳启动（R1 agent 保持运行——纯被动收养下它无需壳先在）
     hub_log = open(Path(__file__).parent / "_res_hub.log", "w", encoding="utf-8")
-    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE),
+    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE / "hub"),
                            stdout=hub_log, stderr=subprocess.STDOUT)
     up = False
     for _ in range(60):

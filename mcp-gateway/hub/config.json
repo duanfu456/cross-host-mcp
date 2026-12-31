@@ -3,7 +3,7 @@
   "mcp_port": 18765,
   "admin_host": "127.0.0.1",
   "admin_port": 18766,
-  "db_path": "gateway.db",
+  "db_path": "data/gateway.db",
   "lock_threshold": 5,
   "lock_minutes": 60,
   "heartbeat_interval_s": 30,

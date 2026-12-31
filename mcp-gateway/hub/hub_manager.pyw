@@ -16,9 +16,11 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(APP_DIR, 'config.json')
 CREATE_NO_WINDOW = 0x08000000
 
-HUB_LOG = os.path.join(APP_DIR, 'hub_runtime.log')
-HUB_PID = os.path.join(APP_DIR, 'hub.pid')
-HUB_CONSOLE = os.path.join(APP_DIR, 'hub_console.txt')
+LOGS_DIR = os.path.join(APP_DIR, 'logs')  # hub 目录化：运行态统一 logs/
+os.makedirs(LOGS_DIR, exist_ok=True)
+HUB_LOG = os.path.join(LOGS_DIR, 'hub_runtime.log')
+HUB_PID = os.path.join(LOGS_DIR, 'hub.pid')
+HUB_CONSOLE = os.path.join(LOGS_DIR, 'hub_console.txt')
 
 DEFAULTS = {
     'mcp_port': 18765,

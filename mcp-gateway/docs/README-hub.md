@@ -30,7 +30,7 @@ mkdir mcp-gateway && cd mcp-gateway
 pip install -r requirements.txt
 
 :: 3. 前台启动壳
-python server.py
+cd hub && python server.py
 ```
 
 **首启输出解读**:
@@ -88,7 +88,8 @@ netsh advfirewall firewall add rule name="cross-host-mcp-mcp" dir=in action=allo
 - **pyw 无控制台,首启口令不打在屏幕上**:admin 默认口令 /
   `[实际端口]` 全部落在启动目录的 `hub_console.txt`(每次启动覆盖写),弹窗里
   也会给出该文件路径;首启弹窗会额外显示默认凭据行。
-- 前台 `python server.py` 方式不受影响,两种启动可任选;hub_console.txt /
+- 前台 `cd hub && python server.py` 方式不受影响,两种启动可任选;
+  运行态文件（hub_console.txt /
   hub.pid 属运行态文件,回滚时随目录删除即可。
 - 目标机侧配套:`agent` 包内含 `start-agent.bat`(双击启动 agent,pyz 优先、
   exe 次之、回退 `python agent.py`;零配置直接启动等待收养),详见 agent 包内 README。

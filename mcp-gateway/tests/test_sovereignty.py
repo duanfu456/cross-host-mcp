@@ -53,7 +53,7 @@ ADMIN_PWD = "Admin@123"
 # 127.0.0.1 直连劫持成 501/HTML，污染状态码断言与 JSON 解析）
 urllib.request.install_opener(
     urllib.request.build_opener(urllib.request.ProxyHandler({})))
-DB_PATH = str(BASE / "gateway.db")
+DB_PATH = str(BASE / "hub" / "data" / "gateway.db")  # hub 目录化
 AGENT_DIR = BASE / "agent"
 AGENT_CFG = AGENT_DIR / "config.json"
 AGENT_DB = AGENT_DIR / "agent.db"
@@ -181,7 +181,9 @@ def admin_cookie(which="a"):
     pwd = ADMIN_PWD
 
     def _sql_reset():
-        dbp = (BASE / "gateway.db") if which == "a" else (B_DIR / "gateway.db")
+        # hub 目录化：A 壳库 = hub/data/gateway.db；B 壳库 = B_DIR/gateway.db
+        dbp = ((BASE / "hub" / "data" / "gateway.db") if which == "a"
+               else (B_DIR / "gateway.db"))
         import bcrypt as _bc
         h = _bc.hashpw(pwd.encode(), _bc.gensalt(rounds=10)).decode("ascii")
         conn = sqlite3.connect(str(dbp), timeout=10)
@@ -302,7 +304,7 @@ def start_agent(logfile=None, env=ENV):
 def start_hub(which="a"):
     if which == "a":
         log = open(Path(__file__).parent / "_sov_hub_a.log", "w", encoding="utf-8")
-        return subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE),
+        return subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE / "hub"),
                                 stdout=log, stderr=subprocess.STDOUT)
     # 壳 B：临时目录 + 独立 config.json（独立库/端口）
     B_DIR.mkdir(exist_ok=True)
@@ -318,7 +320,7 @@ def start_hub(which="a"):
     for f in ("server.py", "db.py", "auth.py", "permissions.py", "interceptor.py",
               "scheduler.py", "admin_api.py", "tunnels.py", "config.py", "tools.py",
               "agent_version.py"):
-        src = BASE / f
+        src = BASE / "hub" / f  # hub 目录化（D-v4-3-SEC 重组）
         dst = B_DIR / f
         shutil.copy(src, dst)
     (B_DIR / "config.json").write_text(json.dumps({

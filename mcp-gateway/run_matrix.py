@@ -72,7 +72,7 @@ def _kill_port_owners(ports):
 from ports import AGENT_PORT as _AGENT_PORT  # 补充导入 agent 端口
 _kill_port_owners({_AGENT_PORT, ADMIN_PORT})
 
-hub = subprocess.Popen([_HUB_PY, "server.py"], env=env, cwd=BASE)
+hub = subprocess.Popen([_HUB_PY, "server.py"], env=env, cwd=os.path.join(BASE, "hub"))
 # agent 经 _adv_agent_bootstrap.py 启动（同款 agent.py + 跳过 WSL bash 探测；
 # 本沙箱将 wsl.exe 列入黑名单，裸启 bash 探测会被安全策略拦截，与 test_adversarial 同款）
 _shim = os.path.join(BASE, "tests", "_adv_agent_bootstrap.py")

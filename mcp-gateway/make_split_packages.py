@@ -29,8 +29,9 @@ SPEC = os.path.join(os.path.dirname(BASE), ".devforge", "spec", "archive",
 AGENT_EXE = os.path.join(BASE, "dist", "agent.exe")
 
 START_AGENT_BAT = os.path.join(BASE, "start-agent.bat")
-START_HUB_PYW = os.path.join(BASE, "start_hub.pyw")
-STOP_HUB_BAT = os.path.join(BASE, "stop-hub.bat")
+# hub 目录化（D-v4-3-SEC 重组）：hub 启动器移入 hub/
+START_HUB_PYW = os.path.join(BASE, "hub", "start_hub.pyw")
+STOP_HUB_BAT = os.path.join(BASE, "hub", "stop-hub.bat")
 # 便捷启停脚本走包 1 末尾显式 add,walk 时跳过防重复条目
 _ADDON_FILES = {os.path.basename(START_AGENT_BAT),
                 os.path.basename(START_HUB_PYW),
@@ -163,26 +164,31 @@ def add(zf, src, arc):
 
 
 # ---------- 包 1:管理端全量 ----------
+# D-v4-3-SEC 重组：hub 后端 py + web/ + 启动器全部来自 hub/ 子目录，
+# 包内布局保持根平铺（部署侧解压即用不变）。
 hub_zip = os.path.join(OUT, f"cross-host-mcp-hub-{VER}-{STAMP}.zip")
 zf = zipfile.ZipFile(hub_zip, "w", zipfile.ZIP_DEFLATED)
-for root, dirs, files in os.walk(BASE):
+for root, dirs, files in os.walk(os.path.join(BASE, "hub")):
+    # hub 目录化：排除 data/（运行库+密钥）与 logs/（pid/console）——部署侧
+    # 首启自动重建，绝不含旧数据/密钥分发
     dirs[:] = [d for d in dirs if d not in ("__pycache__", "jobs", "logs",
-                                            "build", "dist", "_archive")]
+                                            "data", "build", "dist", "_archive")]
     for f in files:
         if f.endswith((".pyc", ".db", ".db-shm", ".db-wal", ".key")) or f.startswith("_"):
             continue  # .key：凭据恢复密钥（hub_secret.key）绝不随包分发
         if f in _ADDON_FILES:
             continue
         fp = os.path.join(root, f)
-        zf.write(fp, os.path.relpath(fp, BASE))
+        rel = os.path.relpath(fp, os.path.join(BASE, "hub"))
+        zf.write(fp, rel)
 for root, dirs, files in os.walk(SPEC):
     dirs[:] = [d for d in dirs if d != "__pycache__"]
     for f in files:
         fp = os.path.join(root, f)
         zf.write(fp, os.path.join("docs", "spec", os.path.relpath(fp, SPEC)))
-# 便捷启停脚本（dist/ 等目录按上面排除规则不会进包,这里显式补入源文件）
+# 便捷启停脚本（hub/ 内文件走显式 add 补入包根）
 add(zf, START_HUB_PYW, "start_hub.pyw")
-add(zf, os.path.join(BASE, "hub_manager.pyw"), "hub_manager.pyw")
+add(zf, os.path.join(BASE, "hub", "hub_manager.pyw"), "hub_manager.pyw")
 add(zf, STOP_HUB_BAT, "stop-hub.bat")
 add(zf, START_AGENT_BAT, "start-agent.bat")
 zf.close()
@@ -250,10 +256,15 @@ for p in results:
         print(f"    config 平台检查: path_boundary={cfg['path_boundary']}, 黑名单={len(cfg['command_blacklist'])} 条 ✓")
     else:
         assert any(n.endswith("server.py") for n in names)
-        assert any(n.endswith("agent.py") for n in names)
+        # D-v4-3-SEC 重组：hub 包只含 hub/ 自身（后端 py + web/ + 启动器）——
+        # agent.py 不再入 hub 包（agent 是独立目录/独立包），断言同步
+        assert "agent.py" not in names, "重组后 hub 包不应含 agent/ 源码"
         assert sum(1 for n in names if "docs/spec" in n.replace("\\", "/")) >= 8
         assert "start_hub.pyw" in names and "stop-hub.bat" in names, "hub 包缺便捷启停脚本"
-        print("    管理端全量: server+agent+web+tests+docs+pyw/bat ✓")
+        assert "web/index.html" in names, "hub 包缺管理页前端（web/index.html）"
+        assert "requirements.txt" not in names, "requirements 留根不入包（重组后 hub/ 无此文件）"
+        assert not any(n.startswith("data/") for n in names), "运行库/密钥绝不入包"
+        print("    管理端全量: server+web+docs+pyw/bat ✓（hub 目录化布局）")
     # junk 过滤豁免包结构件（app/__init__.py、app/__main__.py、zipapp 根 __main__.py）
     junk = [n for n in names
             if os.path.basename(n).startswith("_") and "bootstrap" not in n

@@ -2,16 +2,14 @@
 gateway.db
 gateway.db-shm
 gateway.db-wal
-mcp-gateway/gateway.db*
+# hub 目录化（D-v4-3-SEC 重组）：hub 运行态=hub/data/ + hub/logs/
+mcp-gateway/hub/data/
+mcp-gateway/hub/logs/
 mcp-gateway/agent/agent.db*
 mcp-gateway/agent/agent.db-shm
 mcp-gateway/agent/agent.db-wal
-# 凭据恢复密钥（D-v4-3-SEC 批次三：库外密钥，绝不入库）
-mcp-gateway/hub_secret.key
 mcp-gateway/agent/jobs/
 mcp-gateway/agent/logs/
-mcp-gateway/hub_console.txt
-mcp-gateway/hub.pid
 mcp-gateway/_runtime_info.txt
 
 # ===== 测试运行残留（重跑即再生）=====

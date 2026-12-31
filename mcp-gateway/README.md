@@ -28,7 +28,8 @@ B 机 WorkBuddy ──(SSE+Basic, 18765)──► 壳(hub 机)──(HTTP+Bearer
 
 ## 快速开始(5 步)
 
-1. **hub 机装壳**:`pip install -r requirements.txt` → `python server.py`,
+1. **hub 机装壳**:`pip install -r requirements.txt` → `cd hub` 后
+   `python server.py`（或双击 `hub/start_hub.pyw`）,
    首启默认凭据 admin / Admin@123(★ 登录后立即在侧栏「改密」修改);
 2. **目标机装 agent**:拷 `agent/`(agent.py+app/ 或 agent.pyz)到目标机,
    `python agent.py add-manager <名称> --role full` 生成纳管方凭据(打印一次,
@@ -59,32 +60,35 @@ B 机接入看 **[docs/README-client.md](docs/README-client.md)**。
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | 验证报告:历轮断言矩阵与攻击式验证结论(v3.1.1 时点) | 验收方 |
 | [docs/spec/](docs/spec/) | 规格全文:proposal / design(含全部决策)/ tasks / capability specs | 想了解设计与边界的人 |
 
-## 目录结构(速览)
+## 目录结构(速览,D-v4-3-SEC 重组后:hub/agent 两个部署单元)
 
 ```
 mcp-gateway/
-├── server.py            壳入口(MCP 18765 + 管理页 18766,双端口同 app)
-├── scheduler.py         壳核心:心跳/派活路由/凭据恢复(token_enc)
-├── admin_api.py         管理页 REST API(账户/权限/拦截器/审计/adopt)
-├── tools.py             10 个 MCP 工具实现
-├── permissions.py       账户权限与工具开关
-├── interceptor.py       高危命令拦截器(壳层)
-├── auth.py / db.py / config.py / tunnels.py
-├── run_matrix.py        测试总驱动(e2e/agent_live/perm/inter/auth 5 套件)
-├── make_split_packages.py   发布打包(三包:hub/agent-win/agent-linux)
-├── prepackage_check.py  交付前全量检查
-├── spawn_all.py / start_for_user.py / start_hub.pyw / hub_manager.pyw
-│                        本机便捷启动(带 GUI)
-├── start-agent.bat / stop-hub.bat   一键启停
-├── agent/               目标机 agent(独立可分发)
+├── hub/                 ★ MCP 管理端完整部署单元(后端+前端+运行态)
+│   ├── server.py        壳入口(MCP 18765 + 管理页 18766,双端口同 app)
+│   ├── scheduler.py     壳核心:心跳/派活路由/凭据恢复(token_enc)
+│   ├── admin_api.py     管理页 REST API(账户/权限/拦截器/审计/adopt)
+│   ├── tools.py         10 个 MCP 工具实现
+│   ├── permissions.py / interceptor.py / auth.py / db.py / config.py / tunnels.py
+│   ├── agent_version.py 版本单一来源(横幅/serverInfo/打包共用)
+│   ├── web/index.html   管理页前端
+│   ├── config.json      hub 配置(db_path=data/gateway.db)
+│   ├── data/            运行库 gateway.db + 凭据恢复密钥 hub_secret.key(不入库)
+│   ├── logs/            hub.pid / hub_console.txt(运行态,不入库)
+│   └── start_hub.pyw / hub_manager.pyw / stop-hub.bat / start_for_user.py
+│                        hub 一键启停(带 GUI)
+├── agent/               ★ 目标机 agent 完整部署单元(独立,零依赖 hub 代码)
 │   ├── agent.py         85 行兼容 shim(入口)
 │   ├── agent.pyz        zipapp 分发版(build_pyz.py 生成)
 │   ├── app/             十模块实现(conf/store/cred/audit/policy/runner/uplink/api/cli…)
 │   ├── build_pyz.py / build_exe.py  构建脚本
-│   └── config.json / agent.db       运行配置与本机管理面库(运行态,不入库)
-├── tests/               七套件测试(566 断言,入口 run_matrix.py + 各 test_*.py)
+│   └── config.json / agent.db / jobs/ / logs/   运行态(不入库)
+├── tests/               七套件测试(591 断言,入口 run_matrix.py)
 ├── docs/                README-hub / README-client / VERIFICATION / spec 全文
-├── web/index.html       管理页前端
+├── run_matrix.py        测试总驱动(e2e/agent_live/perm/inter/auth 5 套件)
+├── make_split_packages.py   发布打包(三包:hub/agent-win/agent-linux)
+├── prepackage_check.py  交付前全量检查
+├── spawn_all.py / start-agent.bat   跨单元便捷启动
 ├── _archive/            历史调试存档(不随 git,不打包)
 └── dist/agent.exe       PyInstaller 产物(build_exe.py 生成,不入库)
 ```

@@ -17,7 +17,7 @@ env[pk] = os.pathsep.join(
                      for f in ("sandbox-center-runtime-kit", "safe-bin", "workbuddy")))
 env["PYTHONIOENCODING"] = "utf-8"
 
-hub = subprocess.Popen([sys.executable, "server.py"], env=env, cwd=BASE)
+hub = subprocess.Popen([sys.executable, "server.py"], env=env, cwd=os.path.join(BASE, "hub"))
 agt = subprocess.Popen([sys.executable, "agent.py"], env=env,
                        cwd=os.path.join(BASE, "agent"))
 time.sleep(5)

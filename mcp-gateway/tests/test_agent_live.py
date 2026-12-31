@@ -85,7 +85,7 @@ def main():
     ok("format" in d.get("error", ""), "拒绝原因回传")
 
     print("== /fs 三端点 ==")
-    base = r"C:\Users\duanf\WorkBuddy\2026-12-28-21-42-24\mcp-gateway"
+    base = r"C:\Users\duanf\WorkBuddy\2026-12-28-21-42-24\mcp-gateway\hub"  # hub 目录化
     st, d = http("POST", "/fs/list", {"path": base}, token=tok)
     ok(st == 200 and any(e["name"] == "server.py" for e in d["entries"]), "fs/list 正常")
     st, d = http("POST", "/fs/list", {"path": r"C:\Windows"}, token=tok)

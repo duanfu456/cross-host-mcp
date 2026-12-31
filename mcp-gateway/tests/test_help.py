@@ -232,7 +232,7 @@ def ahttp(method, url, body=None):
 def main():
     hub_log = open(Path(__file__).parent / "_help_hub.log", "w", encoding="utf-8")
     agt_log = open(Path(__file__).parent / "_help_agt.log", "w", encoding="utf-8")
-    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE),
+    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE / "hub"),
                            stdout=hub_log, stderr=subprocess.STDOUT)
     shim = str(Path(__file__).resolve().parent / "_adv_agent_bootstrap.py")
     agt = subprocess.Popen([sys.executable, shim], env=ENV,
@@ -317,7 +317,7 @@ def main():
             _cred = _nc
     # 壳库残留清理（上轮真机名行会让 adopt 400 hostname 冲突）
     try:
-        _c2 = _s3.connect(str(BASE / "gateway.db"), timeout=10)
+        _c2 = _s3.connect(str(BASE / "hub" / "data" / "gateway.db"), timeout=10)
         _c2.execute("DELETE FROM agents WHERE hostname=?", (realhost,))
         _c2.commit()
         _c2.close()

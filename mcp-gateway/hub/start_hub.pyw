@@ -24,8 +24,8 @@ import urllib.request
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
-PID_FILE = BASE / "hub.pid"
-CONSOLE_FILE = BASE / "hub_console.txt"
+PID_FILE = BASE / "logs" / "hub.pid"
+CONSOLE_FILE = BASE / "logs" / "hub_console.txt"
 CONFIG_FILE = BASE / "config.json"
 
 # 沙箱/AI 会话环境净化（与 agent child_env、run_matrix 同款）

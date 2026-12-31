@@ -23,13 +23,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(BASE))  # 单元段需 import 产品模块（只读，不修改）
+sys.path.insert(0, str(BASE / 'hub'))  # hub 目录化：产品模块在 hub/
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ports import HUB, ADMIN, AGENT, HUB_PORT, ADMIN_PORT  # 端口集中定义（CHM_* 环境变量可覆盖）
 ADMIN_USER = "admin"
 ADMIN_PWD = "Admin@123"
-DB_PATH = str(BASE / "gateway.db")
+DB_PATH = str(BASE / "hub" / "data" / "gateway.db")  # hub 目录化
 
 PASS_N = 0
 FAIL_N = 0
@@ -1188,7 +1188,7 @@ def main():
                 _p.unlink()
             except OSError:
                 pass
-    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE),
+    hub = subprocess.Popen([_HUB_PY, "server.py"], env=ENV, cwd=str(BASE / "hub"),
                            stdout=hub_log, stderr=subprocess.STDOUT)
     agt = start_agent(agt_log)
     up = False
