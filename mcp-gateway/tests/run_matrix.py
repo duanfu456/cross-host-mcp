@@ -8,8 +8,8 @@ import json
 import urllib.request
 import urllib.error
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(BASE, "tests"))
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 仓库根（本脚本已入 tests/）
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tests/（本目录）
 from ports import ADMIN_PORT  # 端口集中定义（CHM_ADMIN_PORT 环境变量可覆盖）
 env = {k: v for k, v in os.environ.items()
        if not k.upper().startswith(("CODEBUDDY_", "CLAUDE_"))}

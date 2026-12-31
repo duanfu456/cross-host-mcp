@@ -91,10 +91,9 @@ mcp-gateway/
 │   ├── app/             十模块实现(conf/store/cred/audit/policy/runner/uplink/api/cli…)
 │   ├── build_pyz.py / build_exe.py  构建脚本
 │   └── config.json / agent.db / jobs/ / logs/   运行态(不入库)
-├── tests/               七套件测试(591 断言,入口 run_matrix.py)
+├── tests/               七套件测试(591 断言)+测试总驱动 run_matrix.py
 ├── docs/                README-hub / README-client / VERIFICATION
 │   └── spec/            11 份能力规格全文(归档副本,真目录)
-├── run_matrix.py        测试总驱动(e2e/agent_live/perm/inter/auth 5 套件)
 ├── make_split_packages.py   发布打包(三包:hub/agent-win/agent-linux)
 ├── prepackage_check.py  交付前全量检查
 ├── spawn_all.py         跨单元一键引导(hub+agent)
