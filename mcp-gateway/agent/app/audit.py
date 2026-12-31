@@ -116,15 +116,27 @@ def advance_audit_cursor(name, new_watermark):
         int(new_watermark or 0), _AUDIT_PUSH_CURSOR.get(name or "__global__", 0))
 
 
-def audit_fetch_since(since_id, limit=200):
+def audit_fetch_since(since_id, limit=200, manager_name=None):
     """按 id 游标取增量审计行（D-v4-3-SEC 批次五：/manager/* 提权操作
     回传壳侧审计——心跳体 audit_since 游标 → 壳拉取落 gateway.db audit_log，
     壳管理员对「权限扩散/纳管方增删改/rotate」不再失明）。
-    返回行 dict 列表（升序）。"""
+    返回行 dict 列表（升序）。
+
+    V1 横向泄露收敛（与 /manager/audit 查询端同款收敛）：manager_name 非 None
+    时只取该纳管方的行——推送主体是单个纳管方凭据，此前全量取数会把其他
+    组的审计行一并推给该组 hub（壳侧归属记错 + 信息跨组泄露）。
+    """
     limit = max(1, min(int(limit or 200), 500))
-    rows = adb_q("SELECT id, ts, manager_name, tool, command, result, duration_ms,"
-                 " client_ip, request_id FROM audit WHERE id > ? ORDER BY id ASC"
-                 " LIMIT ?", (int(since_id or 0), limit))
+    since = int(since_id or 0)
+    if manager_name:
+        rows = adb_q("SELECT id, ts, manager_name, tool, command, result,"
+                     " duration_ms, client_ip, request_id FROM audit"
+                     " WHERE id > ? AND manager_name = ? ORDER BY id ASC LIMIT ?",
+                     (since, manager_name, limit))
+    else:
+        rows = adb_q("SELECT id, ts, manager_name, tool, command, result,"
+                     " duration_ms, client_ip, request_id FROM audit"
+                     " WHERE id > ? ORDER BY id ASC LIMIT ?", (since, limit))
     return [dict(r) for r in rows]
 
 

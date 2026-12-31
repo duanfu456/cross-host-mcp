@@ -14,8 +14,8 @@
 
 ```
 cross-host-mcp-hub-v3.4.0-20261231.zip  fcfebb023f469a2ad20e0bddca057e15e658a5d9a0bfcae9b0dec18f3a152cf7
-agent-win-v3.4.0-20261231.zip           74613a7b575fab797a7c659898d4bbb8b1a98960e560738b503d2d5bc2c65532
-agent-linux-v3.4.0-20261231.zip         8709f47f3be7ac99d3b96e5dd69eb1e6059408e0f535c71c361c6032354da431
+agent-win-v3.4.0-20261231.zip           e8b5c387f2bd4806d9969a57990b92ffb9149b578e30890a781ebf6ed2f9cea9
+agent-linux-v3.4.0-20261231.zip         b41ab6516458323e2b6017f89adf0190017d45a49c939eb2df088f5e87280bbe
 ```
 
 > 重打说明：2026-12-31 由最新代码（D-v4-4 用户模板体系 + hub 首启自愈补丁
@@ -47,6 +47,9 @@ agent-linux-v3.4.0-20261231.zip         8709f47f3be7ac99d3b96e5dd69eb1e6059408e0
 
 ## 源码与文档
 
-- 源码仓库：https://github.com/duanfu456/cross-host-mcp （14 commits 全历史）
+- 源码仓库：https://github.com/duanfu456/cross-host-mcp （20 commits 全历史）
 - 规格与设计：仓库内 `docs/spec/`（15 项：proposal/design/tasks/11 份能力规格/安全评审）
-- 本地源码：`../mcp-gateway/`（与包内容一一对应，git 654df95）
+- agent CLI 手册：仓库内 `docs/CLI-manual.md`
+- 本地源码：`../mcp-gateway/`（与包内容一一对应）
+- **接入口径速览**：组名 = users/ 模板短名（ops.json → `ops`）；接入凭据 = 模板 k
+  （固定 k 组）或 add-manager 打印值（随机组）；rotate 凭据按「主机+组」同步

@@ -84,7 +84,9 @@ def manager_heartbeat_one(row, miss_counter):
         try:
             from .audit import audit_fetch_since, advance_audit_cursor
             watermark = audit_since_cursor(name)
-            new_rows = audit_fetch_since(watermark)
+            # V1 横向泄露收敛：只推本纳管方的审计行（manager_name 过滤）——
+            # 推送凭据是该组的，其他组的行不能随本次心跳外带
+            new_rows = audit_fetch_since(watermark, manager_name=name)
             if new_rows:
                 push_body = json.dumps({"hostname": socket.gethostname(),
                                         "manager_name": name,

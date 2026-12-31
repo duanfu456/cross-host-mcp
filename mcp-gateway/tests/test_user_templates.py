@@ -43,6 +43,23 @@ def main():
     import urllib.request
     import urllib.error
 
+    # V3 preflight：清上轮孤儿测试 agent（异常路径泄漏会占 19701/19971，
+    # 新实例 bind 失败静默退出 → 测试打到孤儿旧库撞 401 假失败）
+    for _p in (19701, 19971):
+        try:
+            _out = subprocess.run(["netstat", "-ano", "-p", "tcp"],
+                                  capture_output=True, timeout=15).stdout.decode(
+                "utf-8", "replace")
+            for _ln in _out.splitlines():
+                if f":{_p} " in _ln and "LISTENING" in _ln.upper():
+                    _pid = _ln.split()[-1]
+                    if _pid.isdigit() and int(_pid) != os.getpid():
+                        subprocess.run(["taskkill", "/F", "/PID", _pid],
+                                       capture_output=True, timeout=10)
+                        print(f"[preflight] 清理孤儿测试 agent PID={_pid}（端口 {_p}）")
+        except Exception:
+            pass
+
     tmp = tempfile.mkdtemp(prefix="chm_ut_")
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(("CODEBUDDY_", "CLAUDE_"))}
@@ -173,23 +190,29 @@ def main():
 
     # 登录 ops（k=None 随机凭据——凭据在播种时打印于缓冲，取不到；
     # 改用 fixed 组的 k 登录（fixed 播种于 managers，k=模板 k）
-    st, b = _http("POST", agent_url + "/manager/login",
-                  {"name": "fixed", "cred": "fixed-k-12345"})
-    ok(st == 200 and b.get("session"), "固定 k 组凭据 /manager/login 成功")
-    sess = b.get("session")
-    st, b = _http("POST", agent_url + "/manager/whoami", {},
-                  headers={"X-Manager-Session": sess})
-    ok(st == 200 and b.get("template_source") == "fixed.json",
-       "whoami 返回 template_source=模板文件名")
-    ok(b.get("k") == "fixed-k-12345", "whoami 返回模板 k 明文")
+    def _run_stage3():
+        st, b = _http("POST", agent_url + "/manager/login",
+                      {"name": "fixed", "cred": "fixed-k-12345"})
+        ok(st == 200 and b.get("session"), "固定 k 组凭据 /manager/login 成功")
+        sess = b.get("session")
+        st, b = _http("POST", agent_url + "/manager/whoami", {},
+                      headers={"X-Manager-Session": sess})
+        ok(st == 200 and b.get("template_source") == "fixed.json",
+           "whoami 返回 template_source=模板文件名")
+        ok(b.get("k") == "fixed-k-12345", "whoami 返回模板 k 明文")
 
-    # 错组名+k 错配 → login 天然 401（凭据哈希不匹配）
-    st, b = _http("POST", agent_url + "/manager/login",
-                  {"name": "ops", "cred": "fixed-k-12345"})
-    ok(st == 401, "错组名+别组 k → 401（哈希不匹配，防错配/枚举）")
+        # 错组名+k 错配 → login 天然 401（凭据哈希不匹配）
+        st, b = _http("POST", agent_url + "/manager/login",
+                      {"name": "ops", "cred": "fixed-k-12345"})
+        ok(st == 401, "错组名+别组 k → 401（哈希不匹配，防错配/枚举）")
 
-    proc.kill()
-    proc.wait(timeout=10)
+    # V3：第 3 段断言全程 try/finally 守护——断言失败也 kill 掉 agent
+    # （此前泄漏孤儿进程占 19701，导致下一轮假失败）
+    try:
+        _run_stage3()
+    finally:
+        proc.kill()
+        proc.wait(timeout=10)
 
     try:
         from app import store as _store
@@ -352,6 +375,24 @@ def main():
     _rows_now = hdb.q("SELECT DISTINCT manager_name FROM agents WHERE auth_mode='agent-local'")
     ok(any(r["manager_name"] == "fixed" for r in _rows_now),
        "UI/直调路径落表 manager_name=fixed（短名）可查")
+
+    # ⑦ V1 审计推送横向泄露收敛：audit_fetch_since 按 manager_name 过滤——
+    # A 组凭据的心跳推送不得携带 B 组审计行（壳侧归属记错+信息泄露）
+    print("== 6. 审计推送组过滤（V1 横向泄露收敛）==")
+    from app.audit import audit_fetch_since, audit_record
+    # agent 侧本测例库（第 2 段播种+登录留痕）：造两条不同组名的审计行
+    audit_record("fixed", "exec", "cmd /c echo groupA-op", "ok result=0", 5)
+    audit_record("dev", "exec", "cmd /c echo groupB-op", "ok result=0", 5)
+    _rows_fixed = audit_fetch_since(0, manager_name="fixed")
+    _names = {r["manager_name"] for r in _rows_fixed}
+    ok(_names <= {"fixed"} and len(_rows_fixed) >= 1,
+       f"audit_fetch_since(manager_name=fixed) 只返回 fixed 组行（实际 {len(_rows_fixed)} 行,组={_names or '∅'}）")
+    _rows_all = audit_fetch_since(0)
+    ok(any(r["manager_name"] == "dev" for r in _rows_all),
+       "不带过滤仍可见全部行（对照组——过滤是取数侧参数行为）")
+    ok(all(r["manager_name"] == "fixed" for r in
+           audit_fetch_since(0, manager_name="fixed")),
+       "过滤后无任何其他组行混入（横向泄露断言）")
 
     proc2.kill(); proc2.wait(timeout=10)
     shutil.rmtree(hub_tmp, ignore_errors=True)

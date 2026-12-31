@@ -407,7 +407,21 @@ def do_fetch(request_id, url, method, headers, body, timeout_s):
                 conn.request(method, path, body=payload,
                              headers=headers or {})
                 resp = conn.getresponse()
-                raw = resp.read()
+                # V2 防内存放大：限量读取（上限 = 截断阈值 + 1 字节探针）——
+                # 此前 resp.read() 整读进内存后再截断，2GB 响应会把 agent 进程
+                # OOM（与 /exec 32MB Popen 上限同类防线，fetch 链路此前缺失）
+                _read_cap = _FETCH_BODY_LIMIT * 4 + 1   # 128KB+1：多读 1 字节判截断
+                raw_parts = []
+                _total = 0
+                while True:
+                    chunk = resp.read(64 * 1024)
+                    if not chunk:
+                        break
+                    raw_parts.append(chunk)
+                    _total += len(chunk)
+                    if _total >= _read_cap:
+                        break
+                raw = b"".join(raw_parts)
                 elapsed_ms = int((time.time() - t0) * 1000)
                 status = resp.status
                 resp_headers = dict(resp.getheaders())
@@ -438,9 +452,10 @@ def do_fetch(request_id, url, method, headers, body, timeout_s):
             # 记录已完成的跳数：下一轮循环里 redirect 检查失败时
             # redirects 已含本跳，跳数语义 = 拦在"第 redirects+1 跳"
             continue
-        # 终态响应：组装结果（响应体原样回传，零内容审查；32KB 截断）
+        # 终态响应：组装结果（响应体限量读 + 32KB 截断；truncated 判定 =
+        # 读取量超过读入上限（远端还有数据）或解码后超截断阈值）
         body_text = raw.decode("utf-8", errors="replace")
-        truncated = len(body_text) > _FETCH_BODY_LIMIT
+        truncated = _total >= _read_cap or len(body_text) > _FETCH_BODY_LIMIT
         summary = {}
         for k, v in resp_headers.items():
             kl = k.lower()
@@ -452,7 +467,7 @@ def do_fetch(request_id, url, method, headers, body, timeout_s):
                 "headers": summary,
                 "headers_total": len(resp_headers),
                 "body": body_text[:_FETCH_BODY_LIMIT] if truncated else body_text,
-                "truncated": truncated or len(raw) > len(body_text.encode("utf-8", "replace")),
+                "truncated": truncated,
                 "elapsed_ms": elapsed_ms,
                 "final_url": current_url,
                 "redirects": redirects}
