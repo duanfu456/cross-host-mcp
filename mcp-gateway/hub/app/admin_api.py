@@ -749,12 +749,11 @@ def register_routes(app, agent_client):
         client_ip = request.client.host if request.client else "127.0.0.1"
         # D-v4-4 接线修复：manager_name（users/ 文件名含后缀）必须传入
         # adopt_agent 的 manager_name 形参（此前只落 name=审计显示位，
-        # 双校验按 default 跳过）；k（模板内固定凭据）透传参与 whoami 比对。
+        # 双校验按 default 跳过）。k 无独立字段——单值口径 cred 即模板 k。
         status, resp = scheduler.adopt_agent(
             body.get("agent_url"), body.get("manager_name") or body.get("name"),
             body.get("cred"), body.get("hostname"), client_ip,
-            manager_name=body.get("manager_name") or body.get("name") or "default",
-            k=body.get("k"))
+            manager_name=body.get("manager_name") or body.get("name") or "default")
         return _json(status, resp)
 
     @app.post("/api/agents/credential")

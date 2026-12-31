@@ -838,8 +838,8 @@ function pwdEye(inputId, btn) {
 }
 async function dlgAdopt() {
   dlgOpen(`<h3>接入已有 agent</h3>
-    <div class="adpt-note">ⓘ 流程：连通校验 → 真实凭据试调用 → 组名/k 双校验（D-v4-4）→ 落表。
-    组名 = 目标机 <b>users/ 目录下模板文件名（含后缀）</b>；k 与接入凭据 = 该模板内定义的 k（固定凭据组两者一致；随机凭据组 k 留空、凭据填 add-manager 打印值）。</div>
+    <div class="adpt-note">ⓘ 流程：连通校验 → 真实凭据试调用 → 组名/凭据双校验（D-v4-4）→ 落表。
+    组名 = 目标机 <b>users/ 目录下模板文件名（含后缀）</b>；接入凭据：固定 k 组 = 模板内 k 值（add-manager 按模板签发，同一值过两道校验），随机组 = add-manager 打印一次的 mgr_… 值。</div>
     <div class="adpt-sec">
       <div class="adpt-sec-title">目标机信息</div>
       <div class="adpt-row">
@@ -849,14 +849,9 @@ async function dlgAdopt() {
           <input class="mono" id="adopt-host" placeholder="如 duanfu-win（列表行标识）"></div>
       </div>
       <div class="adpt-sec-title">用户组与凭据（与 agent 侧 users/ 模板对应）</div>
-      <div class="adpt-row">
-        <div class="fld"><label>用户组名（模板文件名含后缀）</label>
-          <input class="mono" id="adopt-name" placeholder="如 ops.json"></div>
-        <div class="fld"><label>模板 k（随机凭据组留空）</label>
-          <div class="pwd-wrap"><input class="mono" id="adopt-k" type="password" placeholder="模板内 k 字段值">
-            <button class="eye" type="button" tabindex="-1" onclick="pwdEye('#adopt-k', this)">👁</button></div></div>
-      </div>
-      <div class="fld"><label>接入凭据（add-manager 签发，仅打印一次）</label>
+      <div class="fld"><label>用户组名（模板文件名含后缀）</label>
+        <input class="mono" id="adopt-name" placeholder="如 ops.json"></div>
+      <div class="fld"><label>接入凭据（固定 k 组=模板 k 值；随机组=add-manager 打印值）</label>
         <div class="pwd-wrap"><input class="mono" id="adopt-cred" type="password" placeholder="粘贴纳管方凭据">
           <button class="eye" type="button" tabindex="-1" onclick="pwdEye('#adopt-cred', this)">👁</button></div></div>
     </div>
@@ -868,14 +863,13 @@ async function adoptAgent() {
   const body = {
     agent_url: $('#adopt-url').value.trim(),
     manager_name: $('#adopt-name').value.trim(),   // users/ 文件名（含后缀）
-    k: $('#adopt-k').value.trim(),
-    cred: $('#adopt-cred').value.trim(),
+    cred: $('#adopt-cred').value.trim(),           // 单值口径：cred 即模板 k（固定组）
     hostname: $('#adopt-host').value.trim(),
   };
   const err = $('#ad-err'), okBtn = $('#ad-ok');
   err.textContent = '';
   if (!body.agent_url || !body.manager_name || !body.cred || !body.hostname) {
-    err.textContent = '地址 / 用户组名 / 接入凭据 / hostname 四项均必填（k 仅随机凭据组可留空）';
+    err.textContent = '地址 / 用户组名 / 接入凭据 / hostname 四项均必填';
     return;
   }
   if (!/^https?:\/\//.test(body.agent_url)) {

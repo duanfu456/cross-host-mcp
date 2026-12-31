@@ -173,8 +173,7 @@ def verify_agent_token(hostname, bearer_token):
 
 # ---- agent-local 接入（v4 D-v4-1 R5）----
 
-def adopt_agent(agent_url, name, cred, hostname, client_ip="", manager_name="default",
-                k=""):
+def adopt_agent(agent_url, name, cred, hostname, client_ip="", manager_name="default"):
     """壳主动接入已独立运行的 agent（spec R5）。
 
     流程：GET {agent_url}/ping 连通校验 → POST {agent_url}/exec 无害探测
@@ -182,9 +181,9 @@ def adopt_agent(agent_url, name, cred, hostname, client_ip="", manager_name="def
     token_hash=纳管方凭据哈希，Bearer=纳管方凭据）。
     返回 (status_code, dict)。凭据明文经 remember 供派活（与 hub-issued 同链路）。
 
-    D-v4-4 UI 接线：k=接入方填写的模板内固定凭据（管理页弹窗提交）——
-    与 whoami 返回的模板 k 比对；k 为空（CLI 直调/旧 agent 无 k 字段）时
-    维持旧行为只比对组名，不阻断。
+    D-v4-4 单值口径（用户定案）：接入凭据 cred 即模板 k——固定 k 组
+    add-manager 按模板 k 签发凭据，同一值过两道校验（agent 鉴权 + whoami
+    对账）；随机组模板 k=None，cred=add-manager 打印值，k 半边自然跳过。
     """
     agent_url = (agent_url or "").strip().rstrip("/")
     name = (name or "").strip()
@@ -248,11 +247,11 @@ def adopt_agent(agent_url, name, cred, hostname, client_ip="", manager_name="def
     who = r3.json() if r3.status_code == 200 and         isinstance(r3.json(), dict) else {}
     tpl_source = who.get("template_source")
     tpl_k = who.get("k")
-    # D-v4-4 双校验门控：仅对"有模板来源"的凭据生效（tpl_source 非 None =
-    # agent 侧纳管方由 users/ 模板创建）。CLI add-manager 直建的纳管方无模板
-    # 对应关系（template_source=None），组名/k 无从比对——跳过，维持旧行为。
-    # k 半边：接入方显式填了 k 才比对（UI 弹窗固定 k 模式必填；随机 k 组留空）。
-    k_mismatch = bool(k) and tpl_k is not None and tpl_k != k
+    # D-v4-4 单值口径双校验：cred 即模板 k——固定 k 组 cred 应等于模板 k
+    # 明文（对应性被破坏=模板改过 k/接错组）；随机组 tpl_k=None，k 半边
+    # 跳过只比组名。门控 tpl_source is not None：CLI 直建纳管方无模板
+    # 对应关系，组名/k 无从比对——跳过，维持旧行为。
+    k_mismatch = tpl_k is not None and tpl_k != cred
     if manager_name != "default" and tpl_source is not None and (
             tpl_source != manager_name or k_mismatch):
         db.audit("system", client_ip, "agent_adopt",

@@ -282,28 +282,29 @@ def main():
     row = hdb.q1("SELECT manager_name FROM agents WHERE hostname='legacy-host'")
     ok(row["manager_name"] == "default", "存量迁移语义 default")
 
-    # ⑥ UI 端点接线：/api/agents/adopt 必须把 manager_name/k 真正传入
+    # ⑥ UI 端点接线：/api/agents/adopt 必须把 manager_name 真正传入
     # adopt_agent（D-v4-4 双校验走 UI 路径也要生效——此前接线断裂只落审计位）
-    print("== 5. UI 端点接线（HTTP 路径 manager_name/k 传递）==")
+    print("== 5. UI 端点接线（HTTP 路径 manager_name 传递）==")
     import hub.app.admin_api as _aapi
     import inspect as _inspect
     # 端点接线断言（源码级——接线行存在性可证伪；行为级由 ①-④ 直调链路覆盖）
     _api_src = _inspect.getsource(_aapi)
     ok('manager_name=body.get("manager_name")' in _api_src,
        "adopt 端点把 manager_name 传入 adopt_agent 形参（UI 双校验生效）")
-    ok('k=body.get("k")' in _api_src,
-       "adopt 端点把 k 透传 adopt_agent（whoami k 半边比对）")
+    # 单值口径（用户定案）：cred 即模板 k，无独立 k 字段/形参
+    ok('k=body.get("k")' not in _api_src,
+       "adopt 端点无独立 k 透传（单值口径）")
     _agents_src = _inspect.getsource(_aapi)
     ok('"manager_name": r["manager_name"] or "default"' in _agents_src,
        "agents_list 返回 manager_name（一机多组行可区分）")
-    # adopt_agent 行为断言：k 门控语义——k 空维持旧行为、k 非空参与比对
+    # adopt_agent 行为断言：单值口径——cred 与 whoami 模板 k 比对
     _sched_src = _inspect.getsource(hsched.adopt_agent)
-    ok('bool(k)' in _sched_src and 'tpl_k != k' in _sched_src,
-       "adopt_agent 双校验 k 半边门控（bool(k) and tpl_k != k）")
+    ok('tpl_k != cred' in _sched_src,
+       "adopt_agent 双校验单值口径（tpl_k != cred）")
     ok('tpl_source is not None' in _sched_src,
        "双校验仅对模板来源凭据生效（CLI 直建纳管方 template_source=None 跳过）")
-    ok(_inspect.signature(hsched.adopt_agent).parameters["k"].default == "",
-       "adopt_agent 签名含 k 形参（默认空=兼容 CLI 直调）")
+    ok("k" not in _inspect.signature(hsched.adopt_agent).parameters,
+       "adopt_agent 签名无 k 形参（单值口径）")
     # agents 表当前行组名核对（与 ① adopt 产物一致）
     _rows_now = hdb.q("SELECT DISTINCT manager_name FROM agents WHERE auth_mode='agent-local'")
     ok(any(r["manager_name"] == "fixed.json" for r in _rows_now),
