@@ -219,6 +219,34 @@ def _arg_value(argv, flag):
     return None
 
 
+
+def seed_managers_from_templates():
+    """首启播种（D-v4-4）：managers 空时按 users/ 模板批量建行。
+    k 非 null 组=固定凭据（模板 k 哈希落库）；k null 组=随机生成打印一次。
+    返回播种数。测试可直接调用。"""
+    from .api import mgr_manager_add
+    seeded = []
+    for tpl in list_user_templates():
+        fname = tpl["file"]
+        data = find_user_template(fname)
+        if not data:
+            continue
+        perms = data.get("permissions") or None
+        k = data.get("k")
+        okc, cred, err = mgr_manager_add(
+            data.get("name") or fname[:-5], perms,
+            fixed_cred=k if k else None,
+            template_source=fname)
+        if okc:
+            seeded.append((fname, cred if not k else f"(模板k:{k[:4]}…)"))
+    if seeded:
+        print(f"[SETUP] 已按用户模板播种 {len(seeded)} 个纳管方：")
+        for fname, cred in seeded:
+            print(f"    {fname:<18} 凭据: {cred}")
+        print("    （固定 k 组凭据=模板内 k；随机组凭据请立即保存，仅显示一次）")
+    return len(seeded)
+
+
 def main():
     # v4 CLI 子命令分派（spec R2）：python agent.py add-manager <name>
     if len(sys.argv) > 1 and sys.argv[1] == "add-manager":
@@ -255,30 +283,7 @@ def main():
     # k null=随机生成打印一次），不再只提示手工 add-manager。
     n_mgr = len(adb_q("SELECT name FROM managers"))
     if n_mgr == 0:
-        from .api import mgr_manager_add
-        seeded = []
-        for tpl in list_user_templates():
-            fname = tpl["file"]
-            data = find_user_template(fname)
-            if not data:
-                continue
-            perms = data.get("permissions") or None
-            k = data.get("k")
-            okc, cred, err = mgr_manager_add(
-                data.get("name") or fname[:-5], perms,
-                fixed_cred=k if k else None,
-                template_source=fname)
-            if okc:
-                seeded.append((fname, cred if not k else f"(模板k:{k[:4]}…)"))
-        if seeded:
-            print(f"[SETUP] 已按用户模板播种 {len(seeded)} 个纳管方：")
-            for fname, cred in seeded:
-                print(f"    {fname:<18} 凭据: {cred}")
-            print("    （固定 k 组凭据=模板内 k；随机组凭据请立即保存，仅显示一次）")
-        else:
-            print("[SETUP] 无纳管方（等待收养模式）。创建首个纳管方："
-                  "python agent.py add-manager <name> --role ops"
-                  "（或 python agent.py user add <name>.json 先建模板）")
+        seed_managers_from_templates()
     recover_jobs_on_startup()
     caps = detect_capabilities()
     print(f"[i] 能力清单: {', '.join(sorted(caps.keys())) or '（无可用解释器）'}")

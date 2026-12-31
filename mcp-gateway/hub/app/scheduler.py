@@ -236,8 +236,8 @@ def adopt_agent(agent_url, name, cred, hostname, client_ip="", manager_name="def
     # 模板完全对应（任一不过 403「组名或 k 不匹配」，不区分哪项防枚举）
     try:
         with httpx.Client(timeout=AGENT_CTRL_TIMEOUT_S, trust_env=False) as c:
-            r3 = c.get(f"{agent_url}/manager/whoami",
-                       headers={"Authorization": f"Bearer {cred}"})
+            r3 = c.post(f"{agent_url}/manager/whoami", json={},
+                        headers={"Authorization": f"Bearer {cred}"})
     except (httpx.HTTPError, OSError) as e:
         return 400, {"ok": False, "error": f"组身份校验失败: {type(e).__name__}"}
     who = r3.json() if r3.status_code == 200 and         isinstance(r3.json(), dict) else {}
