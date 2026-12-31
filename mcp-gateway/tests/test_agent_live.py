@@ -122,8 +122,14 @@ def main():
                                                    "    print(f'line-{i}', flush=True)\n"
                                                    "    time.sleep(1)"}, token=tok)
     ok(st == 200 and d.get("accepted") is True, "作业受理")
-    time.sleep(1.0)
-    st, d = http("GET", "/job/log?job_id=e2e-job-1&offset=0", token=tok)
+    # 作业 python 冷启动到首行输出实测可达 1.6s+（杀软扫描/机器负载），
+    # 固定 sleep 1.0s 单次拉取必然漏采——改为轮询至 line-0 出现或 8s 超时
+    # （断言语义不变：首段日志增量可拉到）
+    for _ in range(16):  # 16 × 0.5s = 8s 上限
+        st, d = http("GET", "/job/log?job_id=e2e-job-1&offset=0", token=tok)
+        if "line-0" in d["chunk"]:
+            break
+        time.sleep(0.5)
     ok("line-0" in d["chunk"], "log 增量第一段")
     off1 = d["next_offset"]
     ok(off1 > 0, "next_offset 单调")

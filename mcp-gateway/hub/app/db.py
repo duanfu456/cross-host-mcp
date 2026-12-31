@@ -21,6 +21,7 @@ import json
 import sqlite3
 import threading
 from datetime import datetime, timezone
+from pathlib import Path
 
 # ---- 全局连接（个人工具量级：单连接 + 互斥锁，WAL 模式支撑读并发）----
 _DB_PATH = None
@@ -112,9 +113,15 @@ def now_iso():
 
 
 def init(db_path):
-    """初始化数据库连接并建表/播种（重复启动安全：IF NOT EXISTS + 幂等种子）。"""
+    """初始化数据库连接并建表/播种（重复启动安全：IF NOT EXISTS + 幂等种子）。
+
+    首启自愈：db_path 的父目录不存在时自动创建——sqlite3.connect 不会建父
+    目录，发布包按安全口径排除 data/（运行库+密钥不入包），相对路径
+    db_path 首启必然撞"父目录缺失 → unable to open database file"崩溃。
+    """
     global _DB_PATH, _CONN
     _DB_PATH = db_path
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     _CONN = sqlite3.connect(db_path, check_same_thread=False)
     _CONN.row_factory = sqlite3.Row
     with _LOCK:
