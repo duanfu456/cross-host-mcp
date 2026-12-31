@@ -13,13 +13,13 @@
 ## SHA256 校验（分发前核对，防传输损坏/调包）
 
 ```
-cross-host-mcp-hub-v3.4.0-20261231.zip  f435f1f8607dea22dcb621201ed943f0e996a6a1910ddf967d4b89ffef846e74
-agent-win-v3.4.0-20261231.zip           6b98fbbf93ad979af3a03cb4dbe34635145bc86c2fff12049979e06d325fa762
-agent-linux-v3.4.0-20261231.zip         e898f70e0eb61e7e85c390a4d2cb0625e614e3d358988148d7f76f9af9a86f4e
+cross-host-mcp-hub-v3.4.0-20261231.zip  ed7b544b2895a59e819066034f8030a2082bb425fbf6df681f91b8c3458d39af
+agent-win-v3.4.0-20261231.zip           5b30cfd9f3d443b91fc60fcb388ce04b1b59b3e4199bd3ab556fa24aa8e9e756
+agent-linux-v3.4.0-20261231.zip         535a2cb6006b68f51c8e38aa226f19cb1484904da82eb122d6201d5575cd8fa7
 ```
 
-> 重打说明：2026-12-31 由最新代码（git 4a45d1d，hub 目录化+app 包化+安全五批次）生成；
-> hub 包 32 文件（start-agent.bat 已归位 agent 包）。
+> 重打说明：2026-12-31 由最新代码（git e25314e，D-v4-4 用户模板体系）生成；
+> hub 包 32 文件；agent 包含 users/ 4 内置用户模板（hub 接入按「文件名+k」对应）。
 
 核对命令（Windows PowerShell）：
 `Get-FileHash <zip文件> -Algorithm SHA256`
